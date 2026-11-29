@@ -28,7 +28,7 @@ export async function PATCH(req: NextRequest, ctx: RouteCtx) {
     if (body.minTotal !== undefined) data.minTotal = Math.max(0, Number(body.minTotal) || 0)
     if (body.active !== undefined) data.active = Boolean(body.active)
 
-    const updated = await db.promoCode.update({ where: { id }, data })
+    const updated = await db.promoCode.update({ where: { id: Number(id) }, data })
     return NextResponse.json({ promo: updated })
   } catch (error) {
     console.error('PATCH /api/pharmacy/admin/promos/[id] failed:', error)
@@ -41,7 +41,7 @@ export async function DELETE(req: NextRequest, ctx: RouteCtx) {
   if (!adminEmail) return NextResponse.json({ error: 'غير مصرح' }, { status: 401 })
   try {
     const { id } = await ctx.params
-    await db.promoCode.delete({ where: { id } })
+    await db.promoCode.delete({ where: { id: Number(id) } })
     return NextResponse.json({ ok: true })
   } catch (error) {
     console.error('DELETE /api/pharmacy/admin/promos/[id] failed:', error)

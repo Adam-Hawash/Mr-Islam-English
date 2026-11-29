@@ -15,3 +15,10 @@ Caddyfile
 public/uploads/
 prisma/upload/
 upload/
+
+# قواعد البيانات ومعلومات الدخول — ممنوعة من الكود (بأمر المستر 2026-11-29) — النسخ في ريبو platform-databases البرايفت
+db/
+*.db
+*.sqlite
+*.sqlite3
+admin-credentials.md

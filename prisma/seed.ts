@@ -258,7 +258,7 @@ async function main() {
   console.log('✓ Admin user ready')
 
   // Brands
-  const brandMap = new Map<string, string>()
+  const brandMap = new Map<string, number>()
   for (const b of BRANDS) {
     const brand = await prisma.brand.upsert({
       where: { slug: b.slug },
@@ -270,7 +270,7 @@ async function main() {
   console.log(`✓ ${BRANDS.length} brands`)
 
   // Categories
-  const catMap = new Map<string, string>()
+  const catMap = new Map<string, number>()
   for (const c of CATEGORIES) {
     const cat = await prisma.category.upsert({
       where: { slug: c.slug },
@@ -296,8 +296,8 @@ async function main() {
       // undefined = سيب الصور زي ما هي (الرفع من الأدمن ما يتشالش عند إعادة الـ seed)
       // عند الإنشاء بس: منتج من غير صورة بياخد صورة فئته الافتراضية
       images: p.images ? JSON.stringify(p.images) : undefined,
-      skinType: p.skinType ?? null,
-      size: p.size ?? null,
+      skinType: p.skinType ?? "",
+      size: p.size ?? "",
       stock: p.stock,
       tags: JSON.stringify(p.tags),
       bundleOffer: p.bundleOffer ?? false,

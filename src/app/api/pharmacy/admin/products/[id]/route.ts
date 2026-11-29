@@ -40,7 +40,7 @@ export async function PATCH(req: NextRequest, ctx: RouteCtx) {
     const { id } = await ctx.params
     const body = (await req.json()) as Record<string, unknown>
 
-    const existing = await db.product.findUnique({ where: { id } })
+    const existing = await db.product.findUnique({ where: { id: Number(id) } })
     if (!existing) return NextResponse.json({ error: 'المنتج غير موجود' }, { status: 404 })
 
     const data: Record<string, unknown> = {}
@@ -86,7 +86,7 @@ export async function PATCH(req: NextRequest, ctx: RouteCtx) {
     }
 
     const updated = await db.product.update({
-      where: { id },
+      where: { id: Number(id) },
       data,
       include: PRODUCT_INCLUDE,
     })
@@ -104,16 +104,16 @@ export async function DELETE(req: NextRequest, ctx: RouteCtx) {
 
   try {
     const { id } = await ctx.params
-    const existing = await db.product.findUnique({ where: { id }, include: { orderItems: true } })
+    const existing = await db.product.findUnique({ where: { id: Number(id) }, include: { orderItems: true } })
     if (!existing) return NextResponse.json({ error: 'المنتج غير موجود' }, { status: 404 })
 
     if (existing.orderItems.length > 0) {
       // Soft-delete: keep order history references intact
-      await db.product.update({ where: { id }, data: { active: false } })
+      await db.product.update({ where: { id: Number(id) }, data: { active: false } })
       return NextResponse.json({ ok: true, softDeleted: true })
     }
 
-    await db.product.delete({ where: { id } })
+    await db.product.delete({ where: { id: Number(id) } })
     return NextResponse.json({ ok: true, softDeleted: false })
   } catch (error) {
     console.error(`DELETE /api/pharmacy/admin/products/[id] failed:`, error)

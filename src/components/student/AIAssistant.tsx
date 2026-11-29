@@ -134,20 +134,21 @@ export function AIAssistant() {
     var guardUse: UseResult | null = null
     try { guardUse = registerUse() } catch (eG) { guardUse = null }
     if (guardUse) {
-      if (guardUse.uses === 1) {
-        toast.error('🚫 ممنوع المساعد الذكي أثناء حل ' + guardUse.label + '! دي أول مرة — تحذير بس. تاني مرة بتنقص 5 درجات، وتالت مرة بتنقص 5 درجات كمان وبيتسلم عليك تلقائي 😤', { duration: 9000 })
+      var gu: UseResult = guardUse
+      if (gu.uses === 1) {
+        toast.error('🚫 ممنوع المساعد الذكي أثناء حل ' + gu.label + '! دي أول مرة — تحذير بس. تاني مرة بتنقص 5 درجات، وتالت مرة بتنقص 5 درجات كمان وبيتسلم عليك تلقائي 😤', { duration: 9000 })
         setMessages(function (prev) {
-          return [...prev, { role: 'assistant', content: '🚫 خد بالك! إنت في نص حل ' + guardUse.label + ' — المساعد الذكي ممنوع أثناء الحل وبيتحسب عليك.\n\n• المحاولة دي: تحذير بس (مفيش خصم)\n• المحاولة التانية: −5 درجات من النتيجة\n• المحاولة التالتة: −5 درجات كمان و' + guardUse.label + ' بيتسلم تلقائي!\n\nاقفلني وكمّل حل بنفسك يا بطل 💪' }]
+          return [...prev, { role: 'assistant', content: '🚫 خد بالك! إنت في نص حل ' + gu.label + ' — المساعد الذكي ممنوع أثناء الحل وبيتحسب عليك.\n\n• المحاولة دي: تحذير بس (مفيش خصم)\n• المحاولة التانية: −5 درجات من النتيجة\n• المحاولة التالتة: −5 درجات كمان و' + gu.label + ' بيتسلم تلقائي!\n\nاقفلني وكمّل حل بنفسك يا بطل 💪' }]
         })
-      } else if (guardUse.uses === 2) {
-        toast.error('⚠️ −5 درجات! استخدمت المساعد تاني مرة أثناء حل ' + guardUse.label + ' — الخصم هيتطبق على النتيجة. تحذير أخير: المحاولة التالتة بتنقصك 5 درجات كمان وبيتسلم تلقائي!', { duration: 9000 })
+      } else if (gu.uses === 2) {
+        toast.error('⚠️ −5 درجات! استخدمت المساعد تاني مرة أثناء حل ' + gu.label + ' — الخصم هيتطبق على النتيجة. تحذير أخير: المحاولة التالتة بتنقصك 5 درجات كمان وبيتسلم تلقائي!', { duration: 9000 })
         setMessages(function (prev) {
-          return [...prev, { role: 'assistant', content: '⚠️ ده استخدامك التاني للمساعد أثناء حل ' + guardUse.label + ' — اتخصم منك 5 درجات (هتتطبق على النتيجة).\n\nلو استخدمتني مرة تانية: −5 درجات إضافية و' + guardUse.label + ' هيتسلم تلقائي! ما تجربش 😬' }]
+          return [...prev, { role: 'assistant', content: '⚠️ ده استخدامك التاني للمساعد أثناء حل ' + gu.label + ' — اتخصم منك 5 درجات (هتتطبق على النتيجة).\n\nلو استخدمتني مرة تانية: −5 درجات إضافية و' + gu.label + ' هيتسلم تلقائي! ما تجربش 😬' }]
         })
       } else {
-        toast.error('⛔ −5 درجات تانية! عدّيت حد المحاولات — ' + guardUse.label + ' هيتسلم تلقائي.', { duration: 9000 })
+        toast.error('⛔ −5 درجات تانية! عدّيت حد المحاولات — ' + gu.label + ' هيتسلم تلقائي.', { duration: 9000 })
         setMessages(function (prev) {
-          return [...prev, { role: 'assistant', content: '⛔ وصلت لآخر محاولة! اتخصم 5 درجات تانية (إجمالي −10) و' + guardUse.label + ' بيتسلم تلقائي دلوقتي.' }]
+          return [...prev, { role: 'assistant', content: '⛔ وصلت لآخر محاولة! اتخصم 5 درجات تانية (إجمالي −10) و' + gu.label + ' بيتسلم تلقائي دلوقتي.' }]
         })
       }
     }

@@ -21,7 +21,7 @@ export async function PATCH(req: NextRequest, ctx: RouteCtx) {
     if (typeof body.color === 'string' && body.color.trim()) data.color = body.color.trim()
     if (body.featured !== undefined) data.featured = Boolean(body.featured)
 
-    const updated = await db.brand.update({ where: { id }, data })
+    const updated = await db.brand.update({ where: { id: Number(id) }, data })
     return NextResponse.json({ brand: updated })
   } catch (error) {
     console.error('PATCH /api/pharmacy/admin/brands/[id] failed:', error)
@@ -34,14 +34,14 @@ export async function DELETE(req: NextRequest, ctx: RouteCtx) {
   if (!adminEmail) return NextResponse.json({ error: 'غير مصرح' }, { status: 401 })
   try {
     const { id } = await ctx.params
-    const count = await db.product.count({ where: { brandId: id } })
+    const count = await db.product.count({ where: { brandId: Number(id) } })
     if (count > 0) {
       return NextResponse.json(
         { error: `لا يمكن حذف الماركة — مربوطة بـ ${count} منتج` },
         { status: 400 }
       )
     }
-    await db.brand.delete({ where: { id } })
+    await db.brand.delete({ where: { id: Number(id) } })
     return NextResponse.json({ ok: true })
   } catch (error) {
     console.error('DELETE /api/pharmacy/admin/brands/[id] failed:', error)

@@ -21,7 +21,7 @@ export async function PATCH(req: NextRequest, ctx: RouteCtx) {
     }
 
     const updated = await db.order.update({
-      where: { id },
+      where: { id: Number(id) },
       data: { status },
       include: { items: true },
     })

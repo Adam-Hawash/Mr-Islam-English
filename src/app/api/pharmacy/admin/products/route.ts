@@ -90,7 +90,7 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ error: 'السعر يجب أن يكون رقمًا أكبر من صفر' }, { status: 400 })
     if (!categoryId) return NextResponse.json({ error: 'اختر الفئة' }, { status: 400 })
 
-    const category = await db.category.findUnique({ where: { id: categoryId } })
+    const category = await db.category.findUnique({ where: { id: Number(categoryId) } })
     if (!category) return NextResponse.json({ error: 'الفئة غير موجودة' }, { status: 400 })
 
     let tagsJson = '[]'
@@ -121,15 +121,15 @@ export async function POST(req: NextRequest) {
         price,
         oldPrice: body.oldPrice != null && Number(body.oldPrice) > 0 ? Number(body.oldPrice) : null,
         emoji: body.emoji?.trim() || '💊',
-        skinType: body.skinType?.trim() || null,
-        size: body.size?.trim() || null,
+        skinType: body.skinType?.trim() || "",
+        size: body.size?.trim() || "",
         stock: Number.isFinite(Number(body.stock)) ? Math.max(0, Math.floor(Number(body.stock))) : 0,
         tags: tagsJson,
         images: images.value,
         bundleOffer: Boolean(body.bundleOffer),
         active: body.active === undefined ? true : Boolean(body.active),
-        categoryId,
-        brandId: body.brandId || null,
+        categoryId: Number(categoryId),
+        brandId: body.brandId ? Number(body.brandId) : null,
       },
       include: PRODUCT_INCLUDE,
     })

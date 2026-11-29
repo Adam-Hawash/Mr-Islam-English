@@ -1,5 +1,5 @@
 export type ProductDTO = {
-  id: string
+  id: number
   name: string
   slug: string
   description: string
@@ -13,18 +13,18 @@ export type ProductDTO = {
   tags: string[]
   bundleOffer: boolean
   active: boolean
-  categoryId: string
+  categoryId: number | null
   categoryName?: string
   categorySlug?: string
   categoryGroup?: string
-  brandId: string | null
+  brandId: number | null
   brandName?: string | null
   brandColor?: string | null
   createdAt?: string
 }
 
 export type CategoryDTO = {
-  id: string
+  id: number
   name: string
   slug: string
   group: string
@@ -33,7 +33,7 @@ export type CategoryDTO = {
 }
 
 export type BrandDTO = {
-  id: string
+  id: number
   name: string
   slug: string
   color: string
@@ -43,8 +43,8 @@ export type BrandDTO = {
 export type SettingsDTO = Record<string, string>
 
 export type OrderItemDTO = {
-  id: string
-  productId: string | null
+  id: number
+  productId: number | null
   name: string
   emoji: string
   price: number
@@ -52,7 +52,7 @@ export type OrderItemDTO = {
 }
 
 export type OrderDTO = {
-  id: string
+  id: number
   orderNumber: string
   customerName: string
   phone: string
