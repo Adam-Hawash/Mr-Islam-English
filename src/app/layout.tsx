@@ -1,5 +1,6 @@
 import type { Metadata, Viewport } from "next";
 import "./globals.css";
+import { DevToolsGuard } from "@/components/DevToolsGuard";
 
 export const metadata: Metadata = {
   title: "Mr. Islam Mohamed | English Made Easy",
@@ -39,6 +40,9 @@ export default function RootLayout({
       </head>
       <body className="antialiased">
         {children}
+        {/* حارس أدوات المطوّر v2 — تحذير + عدّاد 8 ثواني ثم شاشة سودة دائمة
+            على الجهاز (localStorage + كوكي + IndexedDB + DeviceBan سيرفر) */}
+        <DevToolsGuard />
         <script
           dangerouslySetInnerHTML={{
             __html:

@@ -44,6 +44,8 @@ export function normalizeForMatch(s: string): string {
   // unify Arabic-Indic digits ٠-٩ → 0-9 (also Persian ۰-۹)
   t = t.replace(/[٠-٩]/g, function (d) { return String('٠١٢٣٤٥٦٧٨٩'.indexOf(d)) })
   t = t.replace(/[۰-۹]/g, function (d) { return String('۰۱۲۳۴۵۶۷۸۹'.indexOf(d)) })
+  // تصليح الدوت — فاصلة عشرية (عربي ، أو لاتيني ,) = نقطة . : 10,5 === 10.5 === ١٠٫٥
+  t = t.replace(/(\d)\s*[،,]\s*(\d)/g, '$1.$2')
   t = t.replace(/\s+/g, ' ').trim()
   // strip decoration that never changes math value
   t = t.replace(/[\\$]/g, '')

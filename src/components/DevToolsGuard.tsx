@@ -1,221 +1,467 @@
-'use client'
-// ============================================================
-// DevToolsGuard — (ز19 — طلب المستر الحرفي)
-// ============================================================
-// «لو أي حد فتح أدوات المطوّر سواء من صفحة تانية أو جابها من التلات
-//  نقط اللي فوق — يلاقي شاشة سودة خالص مكتوب عليها إن أدوات المطوّر
-//  ممنوعة + عداد 35 ثانية شغال قدامه — لو ما قفلهاش قبل الصفر،
-//  حسابه بيتسحب من على المنصة نهائيًا.»
-//
-// إزاي بيكتشف؟ (بدون إنذارات كاذبة — اخد درس 2026-ز11):
-//   كاشف مقاس النافذة القديم كان بيعمل إنذارات كاذبة لزووم المتصفح
-//   125%/150% وسايدبارات إيدج/أوبرا — اتشال خالص. هنا بنستخدم
-//   **توقيت جملة debugger بس**: لما أدوات المطوّر مقفولة الجملة بتنفّذ
-//   فورًا (أقل من مللي)، ولما تكون مفتوحة المتصفح بيفصل التنفيذ عندها
-//   فالوقت بيقفز فوق 50ms — وده مبيحصلش لأي سبب تاني (الزووم
-//   والسايدبار مبيأثروش عليها خالص). بنطلب إيجابيتين ورا بعض
-//   (~2 ثانية أدوات مفتوحة فعلًا) قبل ما الشاشة تظهر.
-//
-// سيناريو الشاشة:
-//   1) شاشة سودة كاملة فوق كل حاجة + عداد 35 ثانية شغال قدامه
-//   2) لو قفل أدوات المطوّر قبل الصفر → الشاشة بتختفي والحساب سالم
-//   3) عند الصفر → POST /api/security/devtools-strike بيمسح الحساب
-//      (محمي ببصمة جهاز إنشاء الحساب — مستحيل حد يمسح حساب غيره)
-//      + قفل أسود دائم في التاب ده حتى بعد Refresh (sessionStorage)
-//   4) الأدمن مستثنى تمامًا (المستر يفتح أدوات المطوّر براحته)
-// ============================================================
-import { useEffect } from 'react'
-import { getDeviceCandidates, getDeviceId } from '@/lib/device'
+"use client";
+/* eslint-disable no-var, prefer-const, @typescript-eslint/no-explicit-any */
+import { useEffect } from "react";
+import { getDeviceCandidates, getDeviceId } from "@/lib/device";
 
-const LOCK_KEY = 'dv_guard_locked'
-const COUNT_SECONDS = 35
+/* ============================================================
+   DevToolsGuard v2 — بوابة أدوات المطوّر بالتصعيد الكامل
+   (طلب المستر الحرفي: «محدش يفتح الديفلوبر تولز — بالتحذير والعداد —
+   ولو فتحها تاني: كل ما يفتح المنصة من على الجهاز يجي له الشاشة السودة»)
+   1) تحذير أول فتح + عدّاد تنازلي حي (8 ثواني بالحائط — تجميد
+      الـ debugger عمره ما بيوقفه ولا بيمدده — درس ر6).
+   2) قفل الأدوات جوه المهلة = مسامحة كاملة، والمنصة ترجع زي ما كانت.
+   3) العدّ خلص والأدوات لسه مفتوحة، أو فتحها تاني في أي وقت بعدين
+      = شاشة سودة دائمة على الجهاز: localStorage + كوكي سنة +
+      IndexedDB + حظر الجهاز على السيرفر (DeviceBan) — حتى لو مسح
+      بيانات المتصفح الشاشة السودة ترجع أول ما يفتح المنصة.
+   4) كشف مضاد للإضافات (الإكستنشنز اللي بتتحكم في أدوات المطوّر):
+      طبقات مستقلة عن بعضها — فخ الـ console (%c + table) +
+      فجوة الأبعاد بامتصاص الزووم + Web Worker بـ debugger timing
+      (الـ Worker ملوش علاقة بأي override للكونسول في الصفحة).
+   5) حظر مدخلات المتصفح: F12 + Ctrl/Cmd+Shift+I/J/C + Ctrl/Cmd+U
+      + كليك يمين — للأدمن استثناء كامل (مفاتيح admin في الذاكرة).
+   6) الشاشة السودة بتعيد نفسها لوحدها لو حد شالها (MutationObserver).
+   حارس الأدمن: أي مفتاح admin في localStorage = الحارس كله متجاهل.
+   ============================================================ */
+
+const BAN_KEY = "dv_guard_banned";
+const WARN_KEY = "dv_guard_warned";
+const TAB_LOCK_KEY = "dv_guard_tab_locked";
+const COOKIE_KEY = "dv_guard_banned_c";
+const IDB_NAME = "dv-guard-db";
+const IDB_STORE = "flags";
+const COUNTDOWN_SECONDS = 8;
+const TICK_MS = 1200;
 
 export function DevToolsGuard() {
   useEffect(function () {
-    if (typeof window === 'undefined') return
+    if (typeof window === "undefined") return;
 
-    /* الأدمن مستثنى — أي مفتاح جلسة فيه كلمة admin = مش هنشغّل الحارس */
+    /* ===== استثناء الأدمن — قبل أي حاجة ===== */
     try {
       for (var li = 0; li < localStorage.length; li++) {
-        var lk = localStorage.key(li) || ''
-        if (/admin/i.test(lk)) return
+        var lk = localStorage.key(li) || "";
+        if (/admin/i.test(lk)) return;
       }
     } catch (e) {}
 
-    var overlay: HTMLElement | null = null
-    var numEl: HTMLElement | null = null
-    var barEl: HTMLElement | null = null
-    var hits = 0
-    var cleanStreak = 0
-    var left = COUNT_SECONDS
-    var active = false
-    var done = false
+    var done = false;
+    var warnActive = false;
+    var warnedEver = false;
+    var cleanStreak = 0;
+    var detectedNow = false;
+    var deadline = 0;
+    var tickTimer: any = null;
+    var workerRef: any = null;
+    var mountedAt = Date.now();
 
-    function readStudent(): { id: string } | null {
+    function isAdminDevice() {
       try {
         for (var i = 0; i < localStorage.length; i++) {
-          var k = localStorage.key(i) || ''
-          if (/admin/i.test(k)) continue
-          if (k === 'ln' || /student/i.test(k)) {
-            var raw = localStorage.getItem(k) || ''
-            if (raw && raw.charAt(0) === '{') {
-              var o = JSON.parse(raw)
-              if (o && o.id) return { id: String(o.id) }
+          var k = localStorage.key(i) || "";
+          if (/admin/i.test(k)) return true;
+        }
+      } catch (e) {}
+      return false;
+    }
+
+    /* ===== الشاشة ===== */
+    function baseStyles() {
+      return "position:fixed;inset:0;z-index:2147483647;background:#000;display:flex;align-items:center;justify-content:center;direction:rtl;font-family:system-ui,-apple-system,Segoe UI,sans-serif;color:#fff;text-align:center;padding:24px";
+    }
+    function ensureOverlay() {
+      var o = document.getElementById("dv-guard");
+      if (!o) {
+        o = document.createElement("div");
+        o.id = "dv-guard";
+        o.setAttribute("role", "alert");
+        o.setAttribute("aria-live", "assertive");
+        o.style.cssText = baseStyles();
+        if (document.body) document.body.appendChild(o);
+        try {
+          document.body.style.overflow = "hidden";
+        } catch (e) {}
+      }
+      return o;
+    }
+    function renderWarning(remaining: number) {
+      var o = ensureOverlay();
+      var secs = remaining > 0 ? remaining : COUNTDOWN_SECONDS;
+      o.innerHTML =
+        '<div style="max-width:560px;display:flex;flex-direction:column;align-items:center;gap:14px">' +
+        '<div style="font-size:60px;line-height:1">🛡️</div>' +
+        '<div style="font-size:24px;font-weight:900">أدوات المطوّر ممنوعة على المنصة</div>' +
+        '<div style="font-size:56px;font-weight:900;color:#ef4444;line-height:1.1;min-width:90px" id="dv-guard-count">' + secs + "</div>" +
+        '<div style="font-size:15px;color:#fca5a5;font-weight:800;line-height:1.9">اقفل أدوات المطوّر <b style="color:#ef4444">دلوقتي</b> قبل ما العدّ يخلص — لو فضلت مفتوحة، المنصة هتتقفل بشاشة سودة على الجهاز ده <b style="color:#ef4444">نهائيًا</b></div>' +
+        '<div style="font-size:13px;color:#d4d4d8;line-height:1.9">ولو فتحتها مرة تانية بعد ما تقفلها — كل ما تفتح المنصة من الجهاز ده هتلاقي الشاشة السودة</div>' +
+        '<div style="font-size:12px;color:#71717a">المحاولة دي مرصودة على السيرفر</div>' +
+        "</div>";
+    }
+    function renderFinal() {
+      done = true;
+      stopAll();
+      try {
+        document.body.style.overflow = "hidden";
+      } catch (e) {}
+      var o = ensureOverlay();
+      o.innerHTML =
+        '<div style="max-width:560px;display:flex;flex-direction:column;align-items:center;gap:16px">' +
+        '<div style="font-size:60px;line-height:1">⛔</div>' +
+        '<div style="font-size:26px;font-weight:900">اتقفل الدخول للمنصة</div>' +
+        '<div style="font-size:14px;color:#d4d4d8;line-height:1.9">أدوات المطوّر ممنوعة تمامًا — فتحتها بعد التحذير.<br/>الجهاز ده اتحظر من المنصة وده مكان دايم.</div>' +
+        '<div style="font-size:12px;color:#71717a">لو ده حصل بالغلط كلّم المستر وهو يراجع الموضوع</div>' +
+        "</div>";
+      try {
+        var mo = new MutationObserver(function () {
+          if (done && !document.getElementById("dv-guard")) {
+            var o2 = ensureOverlay();
+            o2.innerHTML =
+              '<div style="max-width:560px;display:flex;flex-direction:column;align-items:center;gap:16px"><div style="font-size:60px;line-height:1">⛔</div><div style="font-size:26px;font-weight:900">اتقفل الدخول للمنصة</div><div style="font-size:14px;color:#d4d4d8;line-height:1.9">الجهاز ده اتحظر من المنصة وده مكان دايم.</div></div>';
+          }
+        });
+        mo.observe(document.documentElement, { childList: true, subtree: true });
+      } catch (eM) {}
+    }
+
+    /* ===== التخزين الدائم للجهاز ===== */
+    function setCookieBan() {
+      try {
+        document.cookie = COOKIE_KEY + "=1; path=/; max-age=31536000; SameSite=Lax";
+      } catch (e) {}
+    }
+    function hasCookieBan() {
+      try {
+        return document.cookie.indexOf(COOKIE_KEY + "=1") !== -1;
+      } catch (e) {
+        return false;
+      }
+    }
+    function idbFlagSet() {
+      try {
+        var req = indexedDB.open(IDB_NAME, 1);
+        req.onupgradeneeded = function () {
+          try {
+            req.result.createObjectStore(IDB_STORE);
+          } catch (e) {}
+        };
+        req.onsuccess = function () {
+          try {
+            var tx = req.result.transaction(IDB_STORE, "readwrite");
+            tx.objectStore(IDB_STORE).put("1", "banned");
+          } catch (e) {}
+        };
+      } catch (e) {}
+    }
+    function idbFlagRead(cb: (v: boolean) => void) {
+      try {
+        var req = indexedDB.open(IDB_NAME, 1);
+        req.onsuccess = function () {
+          try {
+            var tx = req.result.transaction(IDB_STORE, "readonly");
+            var g = tx.objectStore(IDB_STORE).get("banned");
+            g.onsuccess = function () {
+              cb(!!g.result);
+            };
+            g.onerror = function () {
+              cb(false);
+            };
+          } catch (e) {
+            cb(false);
+          }
+        };
+        req.onerror = function () {
+          cb(false);
+        };
+      } catch (e) {
+        cb(false);
+      }
+    }
+
+    /* ===== هوية الجهاز + البلاغ للسيرفر ===== */
+    function readStudentId() {
+      try {
+        for (var i = 0; i < localStorage.length; i++) {
+          var k = localStorage.key(i) || "";
+          if (/admin/i.test(k)) continue;
+          if (k === "ln" || /student/i.test(k)) {
+            var raw = localStorage.getItem(k) || "";
+            if (raw && raw.charAt(0) === "{") {
+              var o = JSON.parse(raw);
+              if (o && o.id) return String(o.id);
             }
           }
         }
       } catch (e) {}
-      return null
+      return "";
+    }
+    function reportStrike(offense: number) {
+      try {
+        var payload: any = { offense: offense, studentId: readStudentId() };
+        try {
+          payload.candidates = getDeviceCandidates();
+          payload.deviceId = getDeviceId();
+        } catch (e) {}
+        fetch("/api/security/devtools-strike", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(payload),
+          keepalive: true,
+        }).catch(function () {});
+      } catch (e) {}
+    }
+    function checkServerBan() {
+      try {
+        var payload: any = {};
+        try {
+          payload.deviceId = getDeviceId();
+          payload.candidates = getDeviceCandidates();
+        } catch (e) {}
+        fetch("/api/security/devtools-check", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(payload),
+        })
+          .then(function (r) {
+            return r.json();
+          })
+          .then(function (d) {
+            if (d && d.blocked && !done && !isAdminDevice()) renderFinal();
+          })
+          .catch(function () {});
+      } catch (e) {}
     }
 
     function clearSessions() {
       try {
-        var kill: string[] = []
+        var kill = [];
         for (var i = 0; i < localStorage.length; i++) {
-          var k = localStorage.key(i) || ''
-          if (k === 'ln' || /student|parent/i.test(k)) kill.push(k)
+          var k = localStorage.key(i) || "";
+          if (k === "ln" || /student|parent/i.test(k)) kill.push(k);
         }
-        for (var j = 0; j < kill.length; j++) localStorage.removeItem(kill[j])
-        sessionStorage.setItem(LOCK_KEY, '1')
+        for (var j = 0; j < kill.length; j++) localStorage.removeItem(kill[j]);
       } catch (e) {}
     }
-
-    /* كشف واحد — true يعني أدوات المطوّر مفتوحة فعلًا دلوقتي */
-    function detectOnce(): boolean {
-      var t0 = (window.performance && performance.now) ? performance.now() : Date.now()
+    function pausePlayer() {
       try {
-        /* جملة debugger داخل دالة متولدة — لو الأدوات مفتوحة التنفيذ بيفصل عندها */
-        (function () {} as any).constructor('debugger')()
+        window.dispatchEvent(new CustomEvent("mg_guard_pause"));
       } catch (e) {}
-      var dt = ((window.performance && performance.now) ? performance.now() : Date.now()) - t0
-      return dt > 50
-    }
-
-    function baseStyles(): string {
-      return 'position:fixed;inset:0;z-index:2147483647;background:#000;display:flex;align-items:center;justify-content:center;direction:rtl;font-family:system-ui,-apple-system,Segoe UI,sans-serif;color:#fff;text-align:center;padding:24px'
-    }
-
-    function render() {
-      var existing = document.getElementById('dv-guard') as HTMLElement | null
-      if (!existing) {
-        overlay = document.createElement('div')
-        overlay.id = 'dv-guard'
-        overlay.setAttribute('role', 'alert')
-        overlay.setAttribute('aria-live', 'assertive')
-        overlay.style.cssText = baseStyles()
-        document.body.appendChild(overlay)
-        try { document.body.style.overflow = 'hidden' } catch (e) {}
-      } else {
-        overlay = existing
-      }
-      var o = overlay as HTMLElement
-      o.innerHTML =
-        '<div style="max-width:520px;display:flex;flex-direction:column;align-items:center;gap:18px">' +
-        '<div style="font-size:64px;line-height:1">🛡️</div>' +
-        '<div style="font-size:24px;font-weight:900;letter-spacing:.5px">أدوات المطوّر ممنوعة على المنصة</div>' +
-        '<div style="font-size:14px;color:#d4d4d8;line-height:1.9">لو ما قفلتش أدوات المطوّر قبل الصفر — ' +
-        '<b style="color:#f87171">حسابك هيتسحب من على المنصة نهائيًا</b><br/>اقفل الأدوات دلوقتي ورجّع العد للصفر</div>' +
-        '<div id="dv-num" style="font-size:88px;font-weight:900;color:#f87171;font-variant-numeric:tabular-nums;line-height:1">' + left + '</div>' +
-        '<div style="width:100%;max-width:340px;height:8px;border-radius:99px;background:rgba(255,255,255,.14);overflow:hidden">' +
-        '<div id="dv-bar" style="height:100%;width:' + Math.max(0, (left / COUNT_SECONDS) * 100) + '%;background:#f87171;border-radius:99px;transition:width 1s linear"></div>' +
-        '</div>' +
-        '<div style="font-size:12px;color:#71717a">المنصة بتحمي مجهود المستر وحق الطلاب اللي دفعوا</div>' +
-        '</div>'
-      numEl = o.querySelector('#dv-num')
-      barEl = o.querySelector('#dv-bar')
-    }
-
-    function renderFinal(studentWasDeleted: boolean) {
-      done = true
-      active = false
-      try { document.body.style.overflow = 'hidden' } catch (e) {}
-      var o = document.getElementById('dv-guard') as HTMLElement | null
-      if (!o) {
-        o = document.createElement('div')
-        o.id = 'dv-guard'
-        o.setAttribute('role', 'alert')
-        o.style.cssText = baseStyles()
-        document.body.appendChild(o)
-      }
-      o.innerHTML =
-        '<div style="max-width:560px;display:flex;flex-direction:column;align-items:center;gap:16px">' +
-        '<div style="font-size:64px;line-height:1">🛡️</div>' +
-        (studentWasDeleted
-          ? '<div style="font-size:26px;font-weight:900">تم مسح حسابك من على المنصة</div>' +
-            '<div style="font-size:14px;color:#d4d4d8;line-height:1.9">المهلة خلصت وأدوات المطوّر كانت مفتوحة — كل بيانات الحساب اتسحبت.<br/>كلم المستر لو ده حصل بالغلط وهو هيرجّعهولك.</div>'
-          : '<div style="font-size:26px;font-weight:900">اتقفل الدخول للمنصة</div>' +
-            '<div style="font-size:14px;color:#d4d4d8;line-height:1.9">أدوات المطوّر ممنوعة تمامًا على المنصة.</div>') +
-        '</div>'
-    }
-
-    function hide() {
-      var o = document.getElementById('dv-guard')
-      if (o && o.parentNode) o.parentNode.removeChild(o)
-      overlay = null
-      try { document.body.style.overflow = '' } catch (e) {}
     }
 
     function punish() {
-      var st = readStudent()
-      var wasStudent = !!st
-      clearSessions()
-      var payload: any = { studentId: st ? st.id : '' }
       try {
-        /* بصمة الجهاز — عشان السيرفر يتأكد إن الطلب من جهاز صاحب الحساب نفسه */
-        payload.candidates = getDeviceCandidates()
-        payload.deviceId = getDeviceId()
+        localStorage.setItem(BAN_KEY, "1");
       } catch (e) {}
       try {
-        fetch('/api/security/devtools-strike', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify(payload),
-          keepalive: true,
-        }).catch(function () {})
+        sessionStorage.setItem(TAB_LOCK_KEY, "1");
       } catch (e) {}
-      renderFinal(wasStudent)
+      setCookieBan();
+      idbFlagSet();
+      clearSessions();
+      reportStrike(2);
+      pausePlayer();
+      renderFinal();
+    }
+
+    /* ===== العدّاد (وقت الحائط — مش بيتأثر بأي تجميد) ===== */
+    function startCountdown() {
+      deadline = Date.now() + COUNTDOWN_SECONDS * 1000;
+    }
+    function remainingSeconds() {
+      return Math.ceil((deadline - Date.now()) / 1000);
+    }
+
+    function onDetected() {
+      if (done || isAdminDevice()) return;
+      detectedNow = true;
+      cleanStreak = 0;
+      try {
+        warnedEver = localStorage.getItem(WARN_KEY) === "1";
+      } catch (e) {
+        warnedEver = false;
+      }
+      if (warnedEver) {
+        punish();
+        return;
+      }
+      if (!warnActive) {
+        try {
+          localStorage.setItem(WARN_KEY, "1");
+        } catch (e) {}
+        warnActive = true;
+        startCountdown();
+        renderWarning(COUNTDOWN_SECONDS);
+        pausePlayer();
+        reportStrike(1);
+      } else {
+        var rem = remainingSeconds();
+        if (rem <= 0) {
+          punish();
+        } else {
+          var el = document.getElementById("dv-guard-count");
+          if (el) {
+            if (String(rem) !== el.textContent) el.textContent = String(rem);
+          } else {
+            renderWarning(rem);
+          }
+        }
+      }
+    }
+
+    /* ===== طبقات الكشف المستقلة ===== */
+    function consoleTrap() {
+      var open = false;
+      try {
+        var trap = {};
+        var fired = false;
+        Object.defineProperty(trap, "dv", {
+          configurable: false,
+          enumerable: true,
+          get: function () {
+            fired = true;
+            return 1;
+          },
+        });
+        console.log("%c ", trap);
+        console.table && console.table([trap]);
+        console.clear && console.clear();
+        open = fired;
+      } catch (e) {
+        open = false;
+      }
+      return open;
+    }
+
+    /* فجوة الأبعاد — خط أساس بيمتص الزووم والشريط، وممكن يتحدّث */
+    var gapBaseline = 0;
+    var gapStreak = 0;
+    function measureGap() {
+      var g = 0;
+      try {
+        g = (window.outerHeight - window.innerHeight) | 0;
+      } catch (e) {}
+      return g;
+    }
+    function windowGapOpen() {
+      var g = measureGap();
+      if (gapBaseline <= 0) {
+        gapBaseline = g;
+        return false;
+      }
+      var open = g - gapBaseline > 120;
+      if (open) {
+        gapStreak++;
+        return gapStreak >= 2;
+      }
+      gapStreak = 0;
+      /* خط أساس متحرك — الزووم والشريط بيتامتص لوحدهم بعد تيكات نضيفة */
+      if (cleanStreak >= 5) gapBaseline = g;
+      return false;
+    }
+
+    /* Web Worker — debugger timing خارج أي override للصفحة */
+    function startWorker() {
+      try {
+        var wsrc =
+          "var busy=0;setInterval(function(){if(busy)return;busy=1;var t0=Date.now();debugger;var d=Date.now()-t0;busy=0;if(d>120)self.postMessage(1);},1500);";
+        var wurl = URL.createObjectURL(new Blob([wsrc], { type: "text/javascript" }));
+        var w = new Worker(wurl);
+        w.onmessage = function () {
+          onDetected();
+        };
+        workerRef = w;
+      } catch (eW) {}
+    }
+
+    /* ===== حظر مدخلات المتصفح ===== */
+    function blockKeys() {
+      try {
+        var keyHandler = function (e: any) {
+          if (isAdminDevice()) return;
+          var k = String(e.key || "").toLowerCase();
+          if (k === "f12") {
+            e.preventDefault();
+            e.stopPropagation();
+            return false;
+          }
+          if ((e.ctrlKey || e.metaKey) && e.shiftKey && (k === "i" || k === "j" || k === "c")) {
+            e.preventDefault();
+            e.stopPropagation();
+            return false;
+          }
+          if ((e.ctrlKey || e.metaKey) && k === "u") {
+            e.preventDefault();
+            e.stopPropagation();
+            return false;
+          }
+        };
+        var ctxHandler = function (e: any) {
+          if (isAdminDevice()) return;
+          e.preventDefault();
+        };
+        document.addEventListener("keydown", keyHandler, true);
+        document.addEventListener("contextmenu", ctxHandler, true);
+      } catch (e) {}
+    }
+
+    function stopAll() {
+      try {
+        if (tickTimer) clearInterval(tickTimer);
+      } catch (e) {}
+      try {
+        if (workerRef) workerRef.terminate();
+      } catch (e) {}
     }
 
     function tick() {
-      if (done) return
-      var open = detectOnce()
-      if (open) { cleanStreak = 0; hits++ } else { cleanStreak++; hits = 0 }
-      if (!active) {
-        if (hits >= 2) {
-          active = true
-          left = COUNT_SECONDS
-          render()
-        }
-      } else {
-        if (open) {
-          left--
-          if (left <= 0) { punish(); return }
-          if (numEl) numEl.textContent = String(left)
-          if (barEl) barEl.style.width = Math.max(0, (left / COUNT_SECONDS) * 100) + '%'
-        } else if (cleanStreak >= 2) {
-          /* قفل الأدوات قبل الصفر — المسامحة: الشاشة بتختفي والحساب سالم */
-          active = false
-          hits = 0
-          cleanStreak = 0
-          left = COUNT_SECONDS
-          hide()
+      if (done || isAdminDevice()) return;
+      if (Date.now() - mountedAt < 1500) return;
+      var open = consoleTrap() || windowGapOpen();
+      if (open) {
+        onDetected();
+      } else if (warnActive) {
+        cleanStreak++;
+        if (cleanStreak >= 3) {
+          /* قفل الأدوات جوه المهلة = مسامحة */
+          warnActive = false;
+          cleanStreak = 0;
+          try {
+            var o = document.getElementById("dv-guard");
+            if (o && o.parentNode) o.parentNode.removeChild(o);
+            document.body.style.overflow = "";
+          } catch (e) {}
         }
       }
-      /* لو حد شال العنصر نفسه من الـ DOM بالأدوات — بنرجّعه فورًا */
-      if (active && !document.getElementById('dv-guard')) render()
+      if (warnActive && !document.getElementById("dv-guard")) {
+        renderWarning(remainingSeconds());
+      }
     }
 
-    /* تاب متقفل نهائي (المهلة خلصت قبل كده في نفس التاب) */
+    /* ===== الإقلاع ===== */
+    var banned = false;
     try {
-      if (sessionStorage.getItem(LOCK_KEY) === '1') {
-        renderFinal(false)
-        done = true
-        return
-      }
+      banned = localStorage.getItem(BAN_KEY) === "1";
     } catch (e) {}
-
-    var timer = setInterval(tick, 1000)
-    return function () { clearInterval(timer) }
-  }, [])
-  return null
+    try {
+      if (sessionStorage.getItem(TAB_LOCK_KEY) === "1") banned = true;
+    } catch (e) {}
+    if (hasCookieBan()) banned = true;
+    if (banned) {
+      renderFinal();
+      idbFlagRead(function (v) {
+        if (v && !done) renderFinal();
+      });
+      return;
+    }
+    idbFlagRead(function (v) {
+      if (v && !done && !isAdminDevice()) renderFinal();
+    });
+    checkServerBan();
+    blockKeys();
+    startWorker();
+    tickTimer = setInterval(tick, TICK_MS);
+    return function () {
+      stopAll();
+    };
+  }, []);
+  return null;
 }

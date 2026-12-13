@@ -27,6 +27,7 @@ const PUBLIC_ANY: string[] = [
   '/api/notify-admin',
   '/api/notify-sweep',
   '/api/notify-sweep/',
+  '/api/security/', // حارس أدوات المطوّر — فحص الحظر (devtools-check) وبلاغ المخالفة (devtools-strike) لازم يشتغلوا لأي زائر من غير جلسة
   '/api/arena/',
   '/api/player/',
   '/api/video-ticket',
