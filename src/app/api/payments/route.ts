@@ -1,5 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server'
+import { z } from 'zod'
 import { db } from '@/lib/db'
+import { requireAdmin, requireSelfOrAdmin, rateLimit, rateLimited, audit, clientIp } from '@/lib/auth'
 
 // POST - Student submits a payment/activation request
 /* 2026-و25 — حذف تخزين الإيصالات نهائيًا (طلب المستر: «بتاع الإقرار بتاع الـ PDF
@@ -11,6 +13,11 @@ import { db } from '@/lib/db'
      صفحة الدفع العامة كانت بتبعت JSON والـ API بيقرأ formData فيرجع 500 */
 export async function POST(request: NextRequest) {
   try {
+    // (2026-س) حد الطلبات: 10/دقيقة لكل IP — تسجيل الدفع فعل حساس
+    var ipPay = clientIp(request)
+    var rlPay = rateLimit('pay:' + ipPay, 10)
+    if (!rlPay.ok) return rateLimited(rlPay.retryAfter)
+
     var videoId = '', videoTitle = '', paymentMethod = '', notes = '', studentId = '', studentName = '', studentPhone = '', studentGrade = ''
     var amount = 0
     var contentType = request.headers.get('content-type') || ''
@@ -40,6 +47,15 @@ export async function POST(request: NextRequest) {
 
     if (!videoId || !paymentMethod) {
       return NextResponse.json({ error: 'videoId and paymentMethod are required' }, { status: 400 })
+    }
+
+    // (2026-س) تحقق صارم بالـ zod — أطوال وأنواع فقط، مفيش حقول غريبة
+    var payCheck = z.object({
+      videoId: z.string().min(1).max(80),
+      paymentMethod: z.string().min(1).max(40),
+    }).safeParse({ videoId, paymentMethod })
+    if (!payCheck.success) {
+      return NextResponse.json({ error: 'بيانات الدفع غير صحيحة' }, { status: 400 })
     }
 
     /* (و25) إصلاح جذري تاني — عمودي القاعدة أسماءهم method وnote
@@ -85,13 +101,23 @@ export async function POST(request: NextRequest) {
   }
 }
 
-// GET - List payments (admin or student)
+// GET - List payments
+// (2026-س) studentId → الطالب يشوف مدفوعاته هو بس | من غير studentId → أدمن بس
+// قبل كده أي حد كان يشوف كل مدفوعات كل الطلاب (اسم + رقم + مبلغ + طريقة)
 export async function GET(request: NextRequest) {
   try {
     var url = new URL(request.url)
     var status = url.searchParams.get('status') || ''
     var studentId = url.searchParams.get('studentId') || ''
     var pageSize = parseInt(url.searchParams.get('pageSize') || '100')
+
+    if (studentId) {
+      var own = await requireSelfOrAdmin(request, studentId)
+      if (own instanceof NextResponse) return own
+    } else {
+      var adminList = await requireAdmin(request)
+      if (adminList instanceof NextResponse) return adminList
+    }
 
     var where: any = {}
     if (status && status !== 'all') {
@@ -125,7 +151,7 @@ export async function GET(request: NextRequest) {
         approved: countMap['approved'] || 0,
         rejected: countMap['rejected'] || 0,
       },
-    })
+    }, { headers: { 'Cache-Control': 'no-store' } })
   } catch (error: any) {
     console.error('Payments list error:', error)
     return NextResponse.json({ error: 'Server error' }, { status: 500 })

@@ -1,6 +1,22 @@
 import { NextRequest, NextResponse } from 'next/server'
+import { z } from 'zod'
 import { db, safeWrite } from '@/lib/db'
 import { makeLibsqlClient, ensureSchema } from '@/lib/ensure-schema'
+import {
+  ensureSecuritySchema,
+  requireAdmin,
+  loginRateLimit,
+  rateLimit,
+  rateLimited,
+  logAuthFailure,
+  audit,
+  verifyPassword,
+  hashPassword,
+  sanitizeStudent,
+  sanitizeStudentAdmin,
+  setSessionCookie,
+  issueToken,
+} from '@/lib/auth'
 
 // ============================================================
 // نظام ربط الجهاز — إصدار 5 (البساطة نفسها)
@@ -22,6 +38,8 @@ var schemaReady: Promise<void> | null = null
 function ensureStudentSchema(): Promise<void> {
   if (!schemaReady) {
     schemaReady = (async function () {
+      // (2026-س) جداول الحماية: AuditLog + إجبار تغيير كلمة السر بعد التسريب
+      try { await ensureSecuritySchema() } catch (e) {}
       // إصلاح الجدول الذاتي (أعمدة ناقصة في الإنتاج)
       try {
         var client = makeLibsqlClient()
@@ -144,6 +162,14 @@ export async function GET(request: NextRequest) {
     if (phone) {
       // ===== تسجيل الدخول =====
       var password = searchParams.get('password') || ''
+
+      // (2026-س) حد المحاولات: 10/دقيقة لكل IP وكل رقم حساب
+      var rlLogin = loginRateLimit(request, 'student:' + phone.slice(0, 20))
+      if (!rlLogin.ok) {
+        await audit({ actor: 'student', action: 'rate_limited', target: phone.slice(0, 20), ip: undefined })
+        return rateLimited(rlLogin.retryAfter)
+      }
+
       var candidates: string[] = []
       try {
         var rawIds = JSON.parse(searchParams.get('deviceIds') || '[]')
@@ -222,7 +248,8 @@ export async function GET(request: NextRequest) {
           t = t.replace(/[۰-۹]/g, function (d) { return String('۰۱۲۳۴۵۶۷۸۹'.indexOf(d)) })
           return t.replace(/\s+/g, '').trim().toLowerCase()
         }
-        if (!password || normPwd(student.password) !== normPwd(password)) {
+        if (!password || !verifyPassword(password, String((student as any).password || ''))) {
+          await logAuthFailure('student', phone.slice(0, 20), request, 'wrong_password')
           return NextResponse.json({ students: [], total: 0, page: 1, pageSize: 1, totalPages: 0, reason: 'wrong_password' }, { headers: noStore })
         }
         // الحسابات المرفوضة ممنوع تدخل خالص
@@ -233,6 +260,14 @@ export async function GET(request: NextRequest) {
             { status: 403 }
           )
         }
+
+        // (2026-س) ترقية تلقائية: أي كلمة سر قديمة نص صريح تتحول bcrypt فورًا
+        try {
+          var storedPwd = String((student as any).password || '')
+          if (storedPwd && storedPwd.indexOf('$2') !== 0) {
+            await db.student.update({ where: { id: student.id }, data: { password: hashPassword(password) } as any })
+          }
+        } catch (eHash) {}
 
         // ============================================================
         // قاعدة الجهاز الواحد — بأبسط شكل ممكن:
@@ -351,7 +386,22 @@ export async function GET(request: NextRequest) {
           }
         }
 
-        return NextResponse.json({ students: [{ ...student, watchedVideoCount: 0 }], total: 1, page: 1, pageSize: 1, totalPages: 1 }, { headers: noStore })
+        // (2026-س) إجبار تغيير كلمة السر بعد التسريب — جلسة محدودة بتفتح
+        // تغيير كلمة السر بس، والواجهة بتعرض شاشة «عين كلمة سر جديدة»
+        var mustReset = Number((student as any).mustResetPassword) === 1
+        var sessionToken = issueToken({ sub: student.id, role: 'student', scope: mustReset ? 'reset' : 'full' })
+
+        // (2026-س) كلمة السر وحقول الجهاز ممنوع تخرج في الرد مهما كان
+        var safeStudent = sanitizeStudent(student)
+        safeStudent.watchedVideoCount = 0
+        safeStudent.mustResetPassword = mustReset
+
+        var loginRes = NextResponse.json(
+          { students: [safeStudent], total: 1, page: 1, pageSize: 1, totalPages: 1, mustResetPassword: mustReset },
+          { headers: noStore }
+        )
+        setSessionCookie(loginRes, sessionToken)
+        return loginRes
       } catch (loginErr: any) {
         console.error('Student login error:', loginErr)
         return NextResponse.json(
@@ -361,7 +411,11 @@ export async function GET(request: NextRequest) {
       }
     }
 
-    // ===== قائمة الطلاب (لوحة التحكم) =====
+    // ===== قائمة الطلاب (لوحة التحكم) — (2026-س) للأدمن بس =====
+    // قبل كده أي حد كان يشوف كل الطلاب وكلمات سرهم — ثغرة التسريب نفسها.
+    var adminAuth = await requireAdmin(request)
+    if (adminAuth instanceof NextResponse) return adminAuth
+
     var where: Record<string, unknown> = {}
     if (grade) where.grade = grade
     if (status) where.status = status
@@ -413,7 +467,8 @@ export async function GET(request: NextRequest) {
     }
 
     var studentsWithStats = students.map(function (s) {
-      return { ...s, watchedVideoCount: watchMap[s.id] || 0, lastDeviceBlock: blockMap[s.id] || null }
+      // (2026-س) للأدمن: كل الحقول عدا كلمة السر (ممنوعة على كل الطرق)
+      return { ...sanitizeStudentAdmin(s), watchedVideoCount: watchMap[s.id] || 0, lastDeviceBlock: blockMap[s.id] || null }
     })
 
     return NextResponse.json({
@@ -422,7 +477,7 @@ export async function GET(request: NextRequest) {
       page: page,
       pageSize: pageSize,
       totalPages: Math.ceil(total / pageSize),
-    })
+    }, { headers: { 'Cache-Control': 'no-store' } })
   } catch (error) {
     console.error('Students fetch error:', error)
     return NextResponse.json({ error: 'Failed to fetch students' }, { status: 500 })
@@ -432,7 +487,35 @@ export async function GET(request: NextRequest) {
 export async function POST(request: NextRequest) {
   try {
     await ensureStudentSchema()
+
+    // (2026-س) حد المحاولات على التسجيل: 10/دقيقة لكل IP
+    var rlReg = rateLimit('register:' + (request.headers.get('x-forwarded-for') || '').split(',')[0].trim().slice(0, 60) || 'unknown', 10)
+    if (!rlReg.ok) return rateLimited(rlReg.retryAfter)
+
     var body = await request.json()
+
+    // (2026-س) تحقق صارم — مفيش mass assignment ولا حقول غريبة
+    var regSchema = z.object({
+      name: z.string().min(2).max(80),
+      phone: z.string().min(8).max(20),
+      grade: z.string().min(1).max(40),
+      status: z.string().max(20).optional(),
+      parentName: z.string().max(80).optional(),
+      fatherName: z.string().max(80).optional(),
+      parentPhone: z.string().max(20).optional(),
+      motherPhone: z.string().max(20).optional(),
+      password: z.string().min(1).max(72),
+      deviceId: z.string().max(80).optional(),
+      deviceIds: z.array(z.string().max(120)).max(10).optional(),
+      deviceTraits: z.string().max(4000).optional(),
+      deviceType: z.string().max(20).optional(),
+    })
+    var parsed = regSchema.safeParse(body)
+    if (!parsed.success) {
+      return NextResponse.json({ error: 'البيانات ناقصة أو غير صحيحة — اتأكد من الاسم والرقم والصف وكلمة السر' }, { status: 400 })
+    }
+    body = parsed.data
+
     var name = body.name || ''
     var phone = body.phone || ''
     var grade = body.grade || ''
@@ -489,14 +572,16 @@ export async function POST(request: NextRequest) {
           status: status,
           parentName: parentName,
           parentPhone: parentPhone,
-          password: password,
+          // (2026-س) كلمة السر بيتخزن bcrypt — عمرنا ما نص صريح
+          password: hashPassword(password),
+          mustResetPassword: false,
           deviceId: deviceId,
           deviceFp: deviceFp,
           deviceTraits: deviceTraits,
           deviceType: deviceType,
           creationDeviceId: creationDeviceId,
           creationDeviceFp: creationDeviceFp,
-        },
+        } as any,
       })
     } catch (cErr: any) {
       // حماية مزدوجة: بعض بيئات الإنتاج بترجّع خطأ القيد الفريد كرسالة خام
@@ -523,7 +608,8 @@ export async function POST(request: NextRequest) {
       body: JSON.stringify({ studentName: name, studentPhone: phone, studentGrade: grade, parentName: parentName, parentPhone: parentPhone }),
     }).catch(function () {})
 
-    return NextResponse.json({ message: 'Student created', student: student }, { status: 201 })
+    // (2026-س) الرد من غير كلمة السر ولا حقول الجهاز
+    return NextResponse.json({ message: 'Student created', student: sanitizeStudent(student) }, { status: 201 })
   } catch (error: any) {
     console.error('Student create error:', error)
     return NextResponse.json({ error: 'Failed to create student: ' + (error.message || 'Unknown error') }, { status: 500 })

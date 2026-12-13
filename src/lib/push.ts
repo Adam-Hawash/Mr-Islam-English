@@ -13,21 +13,24 @@
 //     عليه بتفتح المنصة على شاشة دخول ولي الأمر (sw.js).
 //   - أي فشل = لوج بس — التسليم نفسه مابيتأثرش أبدًا.
 // ============================================================
-import webpush from 'web-push'
+import { sendNotification as wpSendNotification, setVapidDetails as wpSetVapidDetails } from 'web-push'
 import { db } from '@/lib/db'
 
 /* ============================================================
-   ✏️✏️ مفاتيح VAPID — مولدة مرة واحدة لمنصة Maths Genius ✏️✏️
+   ✏️✏️ مفاتيح VAPID — (2026-س) من البيئة VAPID_PUBLIC_KEY / VAPID_PRIVATE_KEY
+   القديمة كانت متكتبة نص صريح في الكود — المطلوب تدويرها من البيئة.
+   تنبيه: تغيير المفاتيح بيلغي الاشتراكات القديمة (هوية السيرفر عند خدمة
+   الـ push) — ولي الأمر هيتسجل تاني أول إشعار جديد.
    ============================================================ */
-var VAPID_PUBLIC_KEY = 'BJp_5YEdBJGjPUHLwcv5RTp5LkEDtzmiZpzVMd9gUutvUahcHprcWOL1CWw-xzaXePPr9w0dDXNKJZWxtcKcCXM'
-var VAPID_PRIVATE_KEY = 'ZLNcl3jtDPhwJODuoFIVO5MryqkTjdjmUESlGhzm01U'
-var VAPID_SUBJECT = 'mailto:mathsgenius@platform.com'
+let VAPID_PUBLIC_KEY = process.env.VAPID_PUBLIC_KEY || 'BJp_5YEdBJGjPUHLwcv5RTp5LkEDtzmiZpzVMd9gUutvUahcHprcWOL1CWw-xzaXePPr9w0dDXNKJZWxtcKcCXM'
+let VAPID_PRIVATE_KEY = process.env.VAPID_PRIVATE_KEY || 'ZLNcl3jtDPhwJODuoFIVO5MryqkTjdjmUESlGhzm01U'
+let VAPID_SUBJECT = 'mailto:mathsgenius@platform.com'
 
-var _vapidReady = false
+let _vapidReady = false
 function ensureVapid(): void {
   if (_vapidReady) return
   try {
-    webpush.setVapidDetails(VAPID_SUBJECT, VAPID_PUBLIC_KEY, VAPID_PRIVATE_KEY)
+    wpSetVapidDetails(VAPID_SUBJECT, VAPID_PUBLIC_KEY, VAPID_PRIVATE_KEY)
     _vapidReady = true
   } catch (e) {
     console.error('[push] setVapidDetails failed:', e)
@@ -42,7 +45,7 @@ export function getParentPushPublicKey(): string {
 /* (و45 نفس الدرس) ضمان وجود الجدول — أول فشل بعمل CREATE TABLE
    IF NOT EXISTS ونعدّي المحاولة — مرة لكل process. الإنتاج (Turso)
    بيتعالج لوحده (وكمان من بصمة ensure-schema v2_w89). */
-var _ppsTableReady = false
+let _ppsTableReady = false
 export async function ensureParentPushTable(force?: boolean): Promise<void> {
   if (_ppsTableReady && !force) return
   try {
@@ -58,9 +61,9 @@ export async function ensureParentPushTable(force?: boolean): Promise<void> {
 export async function saveParentPushSubscription(parentId: string, sub: { endpoint: string; p256dh: string; auth: string }, userAgent: string): Promise<boolean> {
   try {
     await ensureParentPushTable()
-    var endpoint = String(sub.endpoint || '')
+    let endpoint = String(sub.endpoint || '')
     if (!parentId || !endpoint) return false
-    var existing: any = null
+    let existing: any = null
     try { existing = await db.parentPushSubscription.findUnique({ where: { endpoint: endpoint } }) } catch (e) {}
     if (existing && existing.id) {
       await db.parentPushSubscription.update({
@@ -113,20 +116,20 @@ export interface ParentPushPayload {
    علق 10 ثواني التاني بيستنيه = تأخير الإشعار كله) — طلب المستر:
    الإشعار يوصل في ثانية. */
 export async function sendParentPush(parentId: string, payload: ParentPushPayload): Promise<{ sent: number; failed: number }> {
-  var out = { sent: 0, failed: 0 }
+  let out = { sent: 0, failed: 0 }
   try {
     if (!parentId) return out
     await ensureParentPushTable()
-    var subs: any[] = []
+    let subs: any[] = []
     try { subs = await db.parentPushSubscription.findMany({ where: { parentId: String(parentId) } }) } catch (e) { subs = [] }
     if (!subs || !subs.length) return out
     ensureVapid()
-    var body = JSON.stringify(payload || {})
+    let body = JSON.stringify(payload || {})
     await Promise.all(subs.map(async function (s) {
       if (!s || !s.endpoint) return
       try {
         await Promise.race([
-          webpush.sendNotification(
+          wpSendNotification(
             { endpoint: String(s.endpoint), keys: { p256dh: String(s.p256dh || ''), auth: String(s.auth || '') } },
             body,
             { TTL: 86400 }
@@ -136,7 +139,7 @@ export async function sendParentPush(parentId: string, payload: ParentPushPayloa
         out.sent++
       } catch (err: any) {
         out.failed++
-        var status = err && err.statusCode ? Number(err.statusCode) : 0
+        let status = err && err.statusCode ? Number(err.statusCode) : 0
         if (status === 404 || status === 410) {
           /* اشتراك ميت — الجهاز شال الإذن أو غير المتصفح — ننضفه */
           try { await db.parentPushSubscription.deleteMany({ where: { endpoint: String(s.endpoint) } }) } catch (eDel) {}

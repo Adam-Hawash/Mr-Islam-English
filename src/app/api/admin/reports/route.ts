@@ -23,6 +23,7 @@
    ============================================================ */
 import { NextRequest, NextResponse } from 'next/server'
 import { db } from '@/lib/db'
+import { requireAdmin } from '@/lib/auth'
 
 /* توحيد أسماء الصفوف — نفس منطق /api/students/analytics بالظبط */
 function normalizeGrade(grade: string): string {
@@ -76,6 +77,9 @@ function examPassed(score: number, maxScore: number, passScore: number): boolean
 
 export async function GET(request: NextRequest) {
   try {
+    // (حماية) تقارير كاملة بالأرقام وبيانات الأولياء — للأدمن فقط (جلسة موقّعة)
+    const auth = await requireAdmin(request)
+    if (auth instanceof NextResponse) return auth
     const { searchParams } = new URL(request.url)
     const type = searchParams.get('type') || 'student'
 

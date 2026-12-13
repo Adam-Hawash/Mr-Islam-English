@@ -7,6 +7,7 @@
 import { NextResponse, after } from 'next/server'
 import { db } from '@/lib/db'
 import { finishPendingForHomeworkResult, verdictNeedsWork } from '@/lib/finish-pending'
+import { requireSelfOrAdmin } from '@/lib/auth'
 
 export const runtime = 'nodejs'
 export const maxDuration = 300
@@ -42,6 +43,11 @@ export async function GET(request, ctx) {
     }
 
     var row = rows[0]
+
+    // (حماية) نتيجة واجب طالب واحد = صاحبها أو أدمن — session هو المصدر
+    var authOwn = await requireSelfOrAdmin(request, String(row.studentId || ''))
+    if (authOwn instanceof NextResponse) return authOwn
+
     var writingAnswers: any[] = []
     try {
       if (row.writingResults) {
@@ -77,7 +83,7 @@ export async function GET(request, ctx) {
         writingGraded: gradingDone,
         hasWritingQuestions: writingAnswers.length > 0,
       },
-    })
+    }, { headers: { 'Cache-Control': 'no-store' } })
   } catch (error) {
     console.error('Homework result poll error:', error)
     return NextResponse.json({ ok: false, error: 'error' }, { status: 500 })

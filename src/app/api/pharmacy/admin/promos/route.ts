@@ -1,11 +1,11 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { db } from '@/lib/db'
-import { getAdminEmailFromRequest } from '@/lib/admin-auth'
+import { requireAdmin } from '@/lib/pharmacy/auth'
 
 export const dynamic = 'force-dynamic'
 
 export async function GET(req: NextRequest) {
-  const adminEmail = getAdminEmailFromRequest(req)
+  const adminEmail = await requireAdmin()
   if (!adminEmail) return NextResponse.json({ error: 'غير مصرح' }, { status: 401 })
   try {
     const promos = await db.promoCode.findMany({ orderBy: { createdAt: 'desc' } })
@@ -17,7 +17,7 @@ export async function GET(req: NextRequest) {
 }
 
 export async function POST(req: NextRequest) {
-  const adminEmail = getAdminEmailFromRequest(req)
+  const adminEmail = await requireAdmin()
   if (!adminEmail) return NextResponse.json({ error: 'غير مصرح' }, { status: 401 })
   try {
     const body = (await req.json()) as {

@@ -1,5 +1,15 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { db, safeWrite } from '@/lib/db'
+import {
+  loginRateLimit,
+  rateLimited,
+  logAuthFailure,
+  verifyPassword,
+  isHashedPassword,
+  hashPassword,
+  issueToken,
+  setSessionCookie,
+} from '@/lib/auth'
 
 /* (2026-و38) شفاء ذاتي لجدول Parent — نفس حماية مسار التسجيل */
 var parentDdlDone: Promise<void> | null = null
@@ -20,6 +30,7 @@ function ensureParentTable(): Promise<void> {
 // ============================================================
 // (2026-و37) دخول ولي الأمر — برقم تليفونه الشخصي وباسورده هو
 // (مفيش ربط جهاز للأولياء — الربط دي للطلاب بس عشان منع مشاركة الحسابات)
+// (حماية) كلمة السر بتتحقق bcrypt/نص قديم + ترقية تلقائي + جلسة موقّعة
 // ============================================================
 
 export async function POST(request: NextRequest) {
@@ -39,26 +50,15 @@ export async function POST(request: NextRequest) {
       else if (digits.length === 10 && digits.indexOf('1') === 0) digits = '0' + digits
       return digits
     }
-    /* (و90) + تطبيع الحروف العربية المتشابهة (أ/ا، ى/ي، ة/ه…) — نفس تطبيع التسجيل */
-    var foldArabic = function (t: string): string {
-      return t
-        .replace(/[أإآ]/g, 'ا')
-        .replace(/ى/g, 'ي')
-        .replace(/ة/g, 'ه')
-        .replace(/ؤ/g, 'و')
-        .replace(/ئ/g, 'ي')
-    }
-    var normPwd = function (v: string): string {
-      var t = String(v || '')
-      t = t.replace(/[٠-٩]/g, function (d) { return String('٠١٢٣٤٥٦٧٨٩'.indexOf(d)) })
-      t = t.replace(/[۰-۹]/g, function (d) { return String('۰۱۲۳۴۵۶۷۸۹'.indexOf(d)) })
-      return foldArabic(t.replace(/\s+/g, '')).trim().toLowerCase()
-    }
 
     var phoneNorm = normPhone(phone)
     if (!phoneNorm || !password) {
       return NextResponse.json({ error: 'اكتب رقم تليفونك وباسوردك' }, { status: 400 })
     }
+
+    /* (حماية) 10 محاولات/دقيقة لكل IP **و** لكل حساب — زي دخول الطلاب */
+    var rl = loginRateLimit(request, 'parent:' + phoneNorm)
+    if (!rl.ok) return rateLimited(rl.retryAfter)
 
     try { await ensureParentTable() } catch (eDdl) {}
 
@@ -80,15 +80,37 @@ export async function POST(request: NextRequest) {
       }
       if (parent) break
     }
-    if (!parent || normPwd(parent.password) !== normPwd(password)) {
+
+    if (!parent) {
+      await logAuthFailure('parent', phoneNorm, request, 'no_account')
       return NextResponse.json({ error: 'الباسورد أو الرقم بتاعك غلط' }, { status: 401 })
     }
+
+    /* (حماية) تحقق كلمة السر — bcrypt أو القيمة القديمة النص الصريح (بتطبيع عربي) */
+    if (!verifyPassword(password, String(parent.password || ''), true)) {
+      await logAuthFailure('parent', phoneNorm, request, 'wrong_password')
+      return NextResponse.json({ error: 'الباسورد أو الرقم بتاعك غلط' }, { status: 401 })
+    }
+
+    /* (حماية) ترقية شفافة: القيمة القديمة النص الصريح تتحول bcrypt فورًا */
+    if (!isHashedPassword(String(parent.password || ''))) {
+      try {
+        await db.parent.update({
+          where: { id: parent.id },
+          data: { password: hashPassword(password, true) },
+        })
+      } catch (eUpg) {}
+    }
+
+    const mustReset = parent.mustResetPassword === 1 || parent.mustResetPassword === true
 
     var student: any = null
     try { student = await db.student.findUnique({ where: { id: parent.studentId } }) } catch (sErr) {}
 
-    return NextResponse.json({
+    /* (حماية) جلسة موقّعة httpOnly — reset لو لازم يغيّر كلمة السر الأول */
+    const res = NextResponse.json({
       success: true,
+      mustResetPassword: mustReset,
       parent: {
         id: parent.id,
         name: parent.name,
@@ -98,7 +120,9 @@ export async function POST(request: NextRequest) {
           ? { id: student.id, name: student.name, grade: student.grade, status: student.status, isPaidAccess: !!student.isPaidAccess }
           : null,
       },
-    })
+    }, { headers: { 'Cache-Control': 'no-store' } })
+    setSessionCookie(res, issueToken({ sub: parent.id, role: 'parent', scope: mustReset ? 'reset' : 'full' }))
+    return res
   } catch (err: any) {
     console.error('Parent login error:', err)
     return NextResponse.json({ error: 'حدث خطأ مؤقت في السيرفر — جرب تاني بعد لحظات' }, { status: 500 })

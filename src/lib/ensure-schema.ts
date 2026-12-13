@@ -62,9 +62,48 @@ export var SCHEMA_TABLES = [
      (مش واتساب — طلب المستر) — كل صف = جهاز مشترك لرقم ولي أمر مطبّع */
   'CREATE TABLE IF NOT EXISTS ParentPushSubscription (id TEXT PRIMARY KEY, parentId TEXT NOT NULL DEFAULT \'\', endpoint TEXT NOT NULL UNIQUE, p256dh TEXT NOT NULL DEFAULT \'\', auth TEXT NOT NULL DEFAULT \'\', userAgent TEXT NOT NULL DEFAULT \'\', createdAt DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP, updatedAt DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP)',
   'CREATE INDEX IF NOT EXISTS idx_pps_parent ON ParentPushSubscription(parentId)',
+  /* (2026-س) التحصين الأمني — سجل التدقيق: فشل الدخول + أفعال الأدمن + الحوادث */
+  /* (2026-س) جدول الدروس — كان ناقص من قاعدة الإنتاج */
+  'CREATE TABLE IF NOT EXISTS Lesson (id TEXT PRIMARY KEY, title TEXT NOT NULL, grade TEXT NOT NULL, description TEXT DEFAULT \'\', url TEXT, "order" INTEGER NOT NULL DEFAULT 0, createdAt DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP, updatedAt DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP)',
+  "CREATE TABLE IF NOT EXISTS AuditLog (id TEXT PRIMARY KEY, actor TEXT DEFAULT '', actorId TEXT DEFAULT '', action TEXT DEFAULT '', target TEXT DEFAULT '', ip TEXT DEFAULT '', details TEXT DEFAULT '', createdAt DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP)",
+  'CREATE INDEX IF NOT EXISTS idx_audit_created ON AuditLog(createdAt)',
+  'CREATE INDEX IF NOT EXISTS idx_audit_action ON AuditLog(action, createdAt)',
+  /* (2026-س) جداول المتجر — كانت ناقصة من قاعدة البيانات فكانت /api/catalog
+     و /api/products و /api/pharmacy بيرجعوا 500 */
+  "CREATE TABLE IF NOT EXISTS Brand (id TEXT PRIMARY KEY, name TEXT NOT NULL, nameAr TEXT DEFAULT '', slug TEXT NOT NULL UNIQUE, color TEXT DEFAULT '#0E7490', featured INTEGER NOT NULL DEFAULT 0, sortOrder INTEGER NOT NULL DEFAULT 0, createdAt DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP, updatedAt DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP)",
+  "CREATE TABLE IF NOT EXISTS Category (id TEXT PRIMARY KEY, name TEXT NOT NULL, nameAr TEXT DEFAULT '', nameEn TEXT DEFAULT '', slug TEXT NOT NULL UNIQUE, \"group\" TEXT DEFAULT 'health', icon TEXT DEFAULT '💊', emoji TEXT DEFAULT '💊', sortOrder INTEGER NOT NULL DEFAULT 0, createdAt DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP, updatedAt DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP)",
+  "CREATE TABLE IF NOT EXISTS Product (id TEXT PRIMARY KEY, name TEXT NOT NULL, nameAr TEXT DEFAULT '', nameEn TEXT DEFAULT '', slug TEXT NOT NULL UNIQUE, brandId TEXT, categoryId TEXT, description TEXT DEFAULT '', price REAL DEFAULT 0, oldPrice REAL, emoji TEXT DEFAULT '💊', image TEXT DEFAULT '', skinType TEXT, size TEXT, stock INTEGER NOT NULL DEFAULT 0, tags TEXT DEFAULT '[]', featured INTEGER NOT NULL DEFAULT 0, active INTEGER NOT NULL DEFAULT 1, createdAt DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP, updatedAt DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP)",
+  "CREATE TABLE IF NOT EXISTS Order (id TEXT PRIMARY KEY, orderNumber TEXT DEFAULT '', name TEXT DEFAULT '', customerName TEXT DEFAULT '', phone TEXT NOT NULL, city TEXT DEFAULT '', governorate TEXT DEFAULT '', area TEXT, address TEXT, notes TEXT, shippingMethod TEXT DEFAULT '', paymentMethod TEXT DEFAULT '', promoCode TEXT DEFAULT '', subtotal REAL DEFAULT 0, offerDiscount REAL DEFAULT 0, promoDiscount REAL DEFAULT 0, shippingFee REAL DEFAULT 0, discount REAL DEFAULT 0, total REAL DEFAULT 0, status TEXT DEFAULT 'new', createdAt DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP, updatedAt DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP)",
+  "CREATE TABLE IF NOT EXISTS OrderItem (id TEXT PRIMARY KEY, orderId TEXT NOT NULL, productId TEXT, name TEXT DEFAULT '', emoji TEXT DEFAULT '', price REAL DEFAULT 0, qty INTEGER DEFAULT 1)",
+  "CREATE TABLE IF NOT EXISTS PromoCode (id TEXT PRIMARY KEY, code TEXT NOT NULL UNIQUE, type TEXT DEFAULT 'percent', value REAL DEFAULT 0, minTotal REAL DEFAULT 0, active INTEGER NOT NULL DEFAULT 1, createdAt DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP, updatedAt DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP)",
+  "CREATE TABLE IF NOT EXISTS SiteSetting (id TEXT PRIMARY KEY, key TEXT NOT NULL UNIQUE, value TEXT DEFAULT '', updatedAt DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP)",
+  "CREATE TABLE IF NOT EXISTS AdminUser (id TEXT PRIMARY KEY, email TEXT NOT NULL UNIQUE, password TEXT NOT NULL, name TEXT DEFAULT '', createdAt DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP, updatedAt DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP)",
 ]
 
 var SCHEMA_COLUMNS = [
+  /* (2026-س) أعمدة المتجر — للقواعد اللي اتعملت قبل التوسعة */
+  ['Product', 'nameAr', 'TEXT', "DEFAULT ''"],
+  ['Product', 'nameEn', 'TEXT', "DEFAULT ''"],
+  ['Brand', 'nameAr', 'TEXT', "DEFAULT ''"],
+  ['Category', 'nameAr', 'TEXT', "DEFAULT ''"],
+  ['Category', 'nameEn', 'TEXT', "DEFAULT ''"],
+  ['Category', 'icon', 'TEXT', "DEFAULT '💊'"],
+  ['Order', 'orderNumber', 'TEXT', "DEFAULT ''"],
+  ['Order', 'customerName', 'TEXT', "DEFAULT ''"],
+  ['Order', 'city', 'TEXT', "DEFAULT ''"],
+  ['Order', 'shippingMethod', 'TEXT', "DEFAULT ''"],
+  ['Order', 'paymentMethod', 'TEXT', "DEFAULT ''"],
+  ['Order', 'offerDiscount', 'REAL', 'DEFAULT 0'],
+  ['Order', 'promoDiscount', 'REAL', 'DEFAULT 0'],
+  ['Order', 'shippingFee', 'REAL', 'DEFAULT 0'],
+  /* (2026-س) التحصين الأمني — إجبار تغيير كلمة السر بعد التسريب:
+     1 لكل الحسابات المتأثرة بعد ترحيل pwd_secure_v1، وبترجع 0
+     أول ما صاحب الحساب يعين كلمة سر جديدة من /api/auth/change-password */
+  ['Student', 'mustResetPassword', 'INTEGER', 'NOT NULL DEFAULT 0'],
+  ['Parent', 'mustResetPassword', 'INTEGER', 'NOT NULL DEFAULT 0'],
+  ['Admin', 'mustResetPassword', 'INTEGER', 'NOT NULL DEFAULT 0'],
+  /* (2026-س) سجل التدقيق الأمني — فشل الدخول + أفعال الأدمن + الحوادث
+     (جدول AuditLog كامل موجود في SCHEMA_TABLES فوق) */
   /* (2026-و66) نظام منع الغش الذكي — سجل المخالفات في نتايج الامتحان:
      cheatStrikes = عدد مرات مغادرة الامتحان (تبويب/تصغير/خروج)
      autoSubmitted = 1 لو الامتحان اتسلم تلقائيًا لتجاوز الحد المسموح
@@ -240,7 +279,7 @@ export var SCHEMA_INDEXES = [
 /* (2026-و66) الجداول الجديدة (ساحة التحدي + الخرائط الذهنية) دخلت CORE_TABLES
  * والبصمة اتبدّلت — نفس درس و38/و40/و43/و44/و45: من غير كده الجداول الجديدة
  * عمرها ما بتتعمل على Turso أول ريكوست بعد النشر */
-export var CORE_TABLES = ['Admin', 'Student', 'StudentActivity', 'Video', 'Homework', 'Exam', 'ExamResult', 'Announcement', 'Discussion', 'SiteConfig', 'Media', 'VideoProgress', 'GalleryImage', 'Payment', 'VideoAccess', 'Complaint', 'Parent', 'ParentStudent', 'Book', 'Notification', 'BattleRoom', 'BattlePlayer', 'TeacherChallenge', 'ChallengeEntry', 'FlashcardScore', 'MindMap', 'ChallengeBankQuestion', 'ChallengeAttempt', 'FlashcardCard']
+export var CORE_TABLES = ['Admin', 'Student', 'StudentActivity', 'Video', 'Homework', 'Exam', 'ExamResult', 'Announcement', 'Discussion', 'SiteConfig', 'Media', 'VideoProgress', 'GalleryImage', 'Payment', 'VideoAccess', 'Complaint', 'Parent', 'ParentStudent', 'Book', 'Notification', 'BattleRoom', 'BattlePlayer', 'TeacherChallenge', 'ChallengeEntry', 'FlashcardScore', 'MindMap', 'ChallengeBankQuestion', 'ChallengeAttempt', 'FlashcardCard', 'Lesson', 'DeviceMessage', 'DailyInfo', 'PointsLedger', 'Brand', 'Category', 'Product', 'Order', 'OrderItem', 'PromoCode', 'SiteSetting', 'AdminUser', 'AuditLog']
 
 /* (2026-و38) مفتاح البصمة اتبدل — البصمة القديمة كانت اتخزنت على الإنتاج
  * بعد ما كود و37 نزل (والجدول وقتها مش معمول لسه في CORE_TABLES فالترميم
@@ -276,7 +315,7 @@ export var CORE_TABLES = ['Admin', 'Student', 'StudentActivity', 'Video', 'Homew
  * إشعارات Web Push لولي الأمر) دخل SCHEMA_TABLES — نفس الدرس الموثق
  * و38/و40/و43/و45/و68/و72/و80: من غير تغيير المفتاح الجدول مش هيتعمل على
  * قواعد Turso الموجودة أول ريكوست بعد النشر. */
-var SCHEMA_HASH_KEY = 'schema_heal_hash_v2_w89'
+var SCHEMA_HASH_KEY = 'schema_heal_hash_v3_sec'
 
 /* ============================================================
  * 2026-و23 — **إصلاح بطء المنصة** (طلب المستر: «المنصة بطيئة، تسجيل

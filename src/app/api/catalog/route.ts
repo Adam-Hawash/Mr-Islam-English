@@ -8,7 +8,7 @@ export async function GET(_req: NextRequest) {
   try {
     const [brands, categories] = await Promise.all([
       db.brand.findMany({ orderBy: { name: "asc" } }),
-      db.category.findMany({ orderBy: { sort: "asc" } }),
+      db.category.findMany({ orderBy: { sortOrder: "asc" } }),
     ]);
     return NextResponse.json({ brands, categories });
   } catch (e) {

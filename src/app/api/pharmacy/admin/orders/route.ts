@@ -1,13 +1,13 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { db } from '@/lib/db'
-import { getAdminEmailFromRequest } from '@/lib/admin-auth'
+import { requireAdmin } from '@/lib/pharmacy/auth'
 import type { OrderDTO } from '@/lib/types'
 import type { Prisma } from '@prisma/client'
 
 export const dynamic = 'force-dynamic'
 
 export async function GET(req: NextRequest) {
-  const adminEmail = getAdminEmailFromRequest(req)
+  const adminEmail = await requireAdmin()
   if (!adminEmail) return NextResponse.json({ error: 'غير مصرح' }, { status: 401 })
 
   try {

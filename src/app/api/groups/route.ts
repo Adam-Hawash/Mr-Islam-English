@@ -8,7 +8,7 @@
 // ============================================================
 import { NextRequest, NextResponse } from 'next/server'
 import { db } from '@/lib/db'
-import { isAdmin } from '@/lib/video-guard'
+import { requireAdmin } from '@/lib/auth'
 
 export const runtime = 'nodejs'
 export const dynamic = 'force-dynamic'
@@ -56,11 +56,9 @@ function ensureGroupsSchema(): Promise<void> {
 export async function GET(request: NextRequest) {
   try {
     await ensureGroupsSchema()
-    const { searchParams } = new URL(request.url)
-    const admin = await isAdmin(searchParams.get('adminId'))
-    if (!admin) {
-      return NextResponse.json({ error: 'غير مصرح' }, { status: 401 })
-    }
+    // (حماية) أسماء وأرقام الطلاب في المجموعات — للأدمن فقط (جلسة موقّعة)
+    const auth = await requireAdmin(request)
+    if (auth instanceof NextResponse) return auth
 
     /* (2026-و29) جدول + أعضاء في نداءين متوازيين بدل N+1 — المنصة سريعة */
     var groupRows: any[] = []
@@ -115,9 +113,10 @@ export async function GET(request: NextRequest) {
 export async function POST(request: NextRequest) {
   try {
     await ensureGroupsSchema()
+    // (حماية) إنشاء مجموعة — أمر أدمن
+    const auth = await requireAdmin(request)
+    if (auth instanceof NextResponse) return auth
     var body = await request.json()
-    var admin = await isAdmin(body.adminId)
-    if (!admin) return NextResponse.json({ error: 'غير مصرح' }, { status: 401 })
     var name = String(body.name || '').trim()
     var meetingTime = String(body.meetingTime || '').trim()
     if (!name) return NextResponse.json({ error: 'اكتب اسم المجموعة' }, { status: 400 })
@@ -146,9 +145,10 @@ export async function POST(request: NextRequest) {
 export async function PATCH(request: NextRequest) {
   try {
     await ensureGroupsSchema()
+    // (حماية) تعديل مجموعة — أمر أدمن
+    const auth = await requireAdmin(request)
+    if (auth instanceof NextResponse) return auth
     var body = await request.json()
-    var admin = await isAdmin(body.adminId)
-    if (!admin) return NextResponse.json({ error: 'غير مصرح' }, { status: 401 })
     var id = String(body.id || '')
     var name = String(body.name || '').trim()
     var meetingTime = String(body.meetingTime === undefined || body.meetingTime === null ? '' : body.meetingTime).trim()
@@ -188,9 +188,10 @@ export async function PATCH(request: NextRequest) {
 export async function DELETE(request: NextRequest) {
   try {
     await ensureGroupsSchema()
+    // (حماية) حذف مجموعة — أمر أدمن
+    const auth = await requireAdmin(request)
+    if (auth instanceof NextResponse) return auth
     const { searchParams } = new URL(request.url)
-    var admin = await isAdmin(searchParams.get('adminId'))
-    if (!admin) return NextResponse.json({ error: 'غير مصرح' }, { status: 401 })
     var id = searchParams.get('id') || ''
     if (!id) return NextResponse.json({ error: 'بيانات ناقصة' }, { status: 400 })
     await db.$executeRawUnsafe("UPDATE Student SET groupId = '' WHERE groupId = ?", id)

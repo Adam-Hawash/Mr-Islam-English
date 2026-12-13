@@ -7,6 +7,8 @@ import ZAI from 'z-ai-web-dev-sdk'
 import { sanitizeMathText, ENGLISH_TERMS_RULE } from '@/lib/math-sanitize'
 /* (2026-و110) سجل استخدام المساعد أثناء الحل — طلب المستر: خصم 5 درجات */
 import { logAssistantUse, countAssistantUses, assistantPenaltyFor } from '@/lib/assistant-log'
+/* (حماية) جلسة موقّعة — هوية الطالب من الكوكي مش من البادي */
+import { readSession } from '@/lib/auth'
 
 export const runtime = 'nodejs'
 export const maxDuration = 60
@@ -145,6 +147,17 @@ export async function POST(request: Request) {
     var body = await request.json()
     var message = (body.message || '').trim()
     var context = body.context || {}
+    /* (حماية) جلسة الطالب هي مصدر الهوية — الطالب ممنوع يبعت studentId لحساب غيره
+       (التخصيص بسجل الاستخدام والخصم بيتحسب على صاحب الجلسة). الأدمن يقدر يحدد أي طالب. */
+    try {
+      const aiSess = readSession(request)
+      if (aiSess && aiSess.scope === 'full') {
+        if (aiSess.role === 'student') context.studentId = aiSess.sub
+        else if (aiSess.role !== 'admin') context.studentId = ''
+      } else {
+        context.studentId = ''
+      }
+    } catch (eSess) { context.studentId = '' }
     var persona = String(body.persona || '') /* (و45) 'sherine' = شخصية شيرين */
     var useStream = body.stream !== false
     var imageParts = buildImageParts(body.images)

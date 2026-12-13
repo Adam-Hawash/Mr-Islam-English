@@ -22,8 +22,10 @@ import { SecurePlayerModal } from '@/components/student/SecurePlayerModal'
 import { StudentComplaints } from '@/components/student/StudentComplaints'
 import { InstallPwaButton } from '@/components/InstallPwaButton'
 import { BooksTab } from '@/components/student/BooksTab'
+/* (2026-س) بوابة قفل الجهاز — لو المستر قفل جهاز الطالب المنصة بتقفل خالص */
+import { DeviceLockGate } from '@/components/DeviceMessages'
 /* (2026-و66) نظام منع الغش والتشتت الذكي — مراقبة مغادرة الامتحان */
-import { useAntiCheat, AntiCheatModal, AntiCheatBadge } from '@/components/student/useAntiCheat'
+import { useAntiCheat, AntiCheatModal, AntiCheatBadge, useExamKiosk } from '@/components/student/useAntiCheat'
 /* (2026-و110) حارس المساعد الذكي — طلب المستر: ممنوع المساعد أثناء الحل
    3 محاولات: أولها عادي، تانية −5، تالتة −5 وتسليم تلقائي */
 import { beginSession, endSession, setFinalHandler, usesFor, clearUses } from '@/lib/assistant-guard'
@@ -582,6 +584,9 @@ function StudentPortalInner() {
         {activeTab === 'discussions' && <DiscussionsTab grade={grade} studentId={studentId} studentName={currentStudent?.name || ''} />}
         {activeTab === 'complaints' && <StudentComplaints studentId={studentId} studentName={currentStudent?.name || ''} studentPhone={currentStudent?.phone || ''} grade={grade} />}
       </div>
+
+      {/* (2026-س) بوابة قفل الجهاز — لو المستر قفل جهاز الطالب دي بتقفل المنصة بالكامل */}
+      <DeviceLockGate />
     </div>
   )
 }
@@ -2780,12 +2785,20 @@ function ExamsTab({ exams, results, completedExamIds, onExamSubmitted, studentId
   const antiCheatStrikesRef = useRef(0)
   const antiCheat = useAntiCheat({
     active: !!takingExam && !examSubmitted,
+    /* (2026-س) وضع الامتحان الآمن — الخروج من ملء الشاشة أثناء الامتحان
+       بيتحسب مخالفة بنفس عدّاد المغادرة */
+    kiosk: true,
     onGiveUp: function () {
       try { toast.error('⛔ عدّيت الحد المسموح من المغادرات — الامتحان هيتسلم تلقائيًا', { duration: 8000 }) } catch (e) {}
       try { doSubmitExamRef.current?.({ auto: true, cheat: true }) } catch (e) {}
     },
     onStrike: function (s: number) { antiCheatStrikesRef.current = s },
   })
+
+  /* ===== (2026-س) وضع الامتحان الآمن — ملء الشاشة + قفل سكون الشاشة =====
+     enter() بتندى جوه كليك بدء الامتحان (handleStartExam) وrelease()
+     بتشتغل أوتوماتيك لما الامتحان يخلص/يتسلّم/الطالب يخرج (active=false) */
+  const examKiosk = useExamKiosk({ active: !!takingExam && !examSubmitted })
 
   /* ===== (2026-و110) جلسة المساعد الذكي للامتحان الشغال — طلب المستر:
      الطالب يستخدم المساعد وهو بيحل → تحذير/خصم/تسليم تلقائي عند التالتة */
@@ -3116,6 +3129,11 @@ function ExamsTab({ exams, results, completedExamIds, onExamSubmitted, studentId
   /* ===== (2026-و37) بداية/استكمال الامتحان — نفس منطق الزرار الأصلي
      + استرجاع المسودة (نفس الأسئلة بنفس الترتيب وبنفس الإجابات) ===== */
   async function handleStartExam(exam: any, parsedQuestions: any[], draft?: any) {
+    /* (2026-س) وضع الامتحان الآمن — أول حاجة جوه كليك البدء (قبل أي await
+       عشان إيماءة المستخدم ما تفوتش): ملء الشاشة + قفل سكون الشاشة +
+       إشعار واضح. iOS Safari ممكن يرفض ملء الشاشة — بنكمّل عادي من غيرها. */
+    examKiosk.enter()
+    try { toast.info('وضع الامتحان الآمن: الخروج من ملء الشاشة أو تغيير التبويب بيتسجل كمخالفة', { duration: 6000 }) } catch (e) {}
     setCheckingServer(true)
     try {
       var checkRes = await fetch('/api/exam-results?studentId=' + studentId + '&examId=' + exam.id)
@@ -3124,6 +3142,7 @@ function ExamsTab({ exams, results, completedExamIds, onExamSubmitted, studentId
         onExamSubmitted(exam.id)
         setCheckingServer(false)
         setBlockedExamId(exam.id)
+        examKiosk.release()
         return
       }
     } catch { /* proceed anyway */ }
@@ -3189,7 +3208,7 @@ function ExamsTab({ exams, results, completedExamIds, onExamSubmitted, studentId
         setExamTimeUp(false)
       }
       setTakingExam(exam.id)
-    } catch { toast.error('خطأ في تحميل الأسئلة') }
+    } catch { examKiosk.release(); toast.error('خطأ في تحميل الأسئلة') }
   }
 
   /* أحدث نسخة من دالة التسليم للـ ref — العداد بيناديها عند 0 بدون stale closure */

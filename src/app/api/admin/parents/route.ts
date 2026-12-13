@@ -18,18 +18,16 @@
 // ============================================================
 import { NextRequest, NextResponse } from 'next/server'
 import { db, safeWrite } from '@/lib/db'
-import { isAdmin } from '@/lib/video-guard'
+import { requireAdmin, audit } from '@/lib/auth'
 
 export const runtime = 'nodejs'
 export const dynamic = 'force-dynamic'
 
 export async function GET(request: NextRequest) {
   try {
-    var searchParams = new URL(request.url).searchParams
-    var adminId = String(searchParams.get('adminId') || '')
-    if (!(await isAdmin(adminId))) {
-      return NextResponse.json({ error: 'غير مصرح' }, { status: 401 })
-    }
+    // (حماية) إدارة أولياء الأمور — للأدمن فقط (جلسة موقّعة)
+    const auth = await requireAdmin(request)
+    if (auth instanceof NextResponse) return auth
 
     var parents: any[] = []
     try {
@@ -102,13 +100,12 @@ export async function GET(request: NextRequest) {
 
 export async function DELETE(request: NextRequest) {
   try {
+    // (حماية) حذف ولي أمر — أمر أدمن + تسجيل تدقيق
+    const auth = await requireAdmin(request)
+    if (auth instanceof NextResponse) return auth
     var searchParams = new URL(request.url).searchParams
-    var adminId = String(searchParams.get('adminId') || '')
     var body: any = null
     try { body = await request.json() } catch (e) { body = null }
-    if (!(await isAdmin(adminId))) {
-      return NextResponse.json({ error: 'غير مصرح' }, { status: 401 })
-    }
     var id = String((body && body.id) || searchParams.get('id') || '')
     if (!id) return NextResponse.json({ error: 'معرف ولي الأمر ناقص' }, { status: 400 })
 
@@ -134,6 +131,14 @@ export async function DELETE(request: NextRequest) {
       deletedLinks = r3 ? r3.count : 0
     } catch (e3) {}
     await safeWrite(function () { return db.parent.delete({ where: { id: id } }) })
+
+    await audit({
+      actor: 'admin',
+      actorId: auth.session.sub,
+      action: 'parent_delete',
+      target: id,
+      ip: auth.ip,
+    })
 
     return NextResponse.json({
       ok: true,

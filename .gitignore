@@ -22,3 +22,6 @@ db/
 *.sqlite
 *.sqlite3
 admin-credentials.md
+admin-credentials.md
+*.pid
+agent-ctx/

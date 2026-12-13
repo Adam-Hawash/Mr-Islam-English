@@ -22,7 +22,7 @@ import {
   PlayCircle, Pause, Film, Search, FileDown, PictureInPicture2, Save, Sparkles, Wallet,
   Video as VideoIcon, LinkIcon, MonitorPlay, Send,
   MessageCircle, Copy,
-  ChevronLeft, CheckCircle2, Smartphone, RotateCcw, ShieldCheck, Monitor, Tablet, Flag, GraduationCap, UsersRound, PieChart, BookOpen, ChevronDown, Wrench, Brain, Swords
+  ChevronLeft, CheckCircle2, Smartphone, RotateCcw, Lock, LockOpen, ShieldCheck, Monitor, Tablet, Flag, GraduationCap, UsersRound, PieChart, BookOpen, ChevronDown, Wrench, Brain, Swords
 } from 'lucide-react'
 import { AdminComplaints } from './AdminComplaints'
 import { CMSPanel } from './CMSPanel'
@@ -643,6 +643,13 @@ function StudentsManager({ onStatsRefresh, onViewImage }: { onStatsRefresh: () =
   const [waFor, setWaFor] = useState<Student | null>(null)
   const [waLoading, setWaLoading] = useState(false)
   const [waMessage, setWaMessage] = useState('')
+  /* (2026-س) قفل/فتح جهاز الطالب — رسالة فورية لجهازه تقفل المنصة عنده خالص */
+  const [deviceLockFor, setDeviceLockFor] = useState<Student | null>(null)
+  const [deviceLockAction, setDeviceLockAction] = useState<'lock' | 'unlock'>('lock')
+  const [deviceLockReason, setDeviceLockReason] = useState('')
+  const [deviceLockBusy, setDeviceLockBusy] = useState(false)
+  /* آخر فعل معروف لكل طالب (قفل/فتح) — لتبديل زرار «قفل الجهاز»/«فتح الجهاز» */
+  const [deviceLocks, setDeviceLocks] = useState<Record<string, 'lock' | 'unlock'>>({})
 
   const loadStudents = async (showLoader = true) => {
     if (showLoader) setLoading(true)
@@ -722,6 +729,22 @@ function StudentsManager({ onStatsRefresh, onViewImage }: { onStatsRefresh: () =
       toast.success('تم فك الربط — أول جهاز يسجل دخول بعد كده هيبقى هو جهاز الحساب للأبد')
       loadStudents(false)
     } catch { toast.error('خطأ في فك الربط — جرب تاني') }
+  }
+
+  // ===== (2026-س) قفل/فتح جهاز الطالب — رسالة DeviceMessage فورية لجهازه =====
+  // lock: المنصة بتقفل عن الطالب من جهازه خالص لحد ما المستر يفتحها من هنا
+  const submitDeviceLock = async () => {
+    if (!deviceLockFor || deviceLockBusy) return
+    setDeviceLockBusy(true)
+    try {
+      const res = await fetch('/api/admin/device-lock', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ studentId: deviceLockFor.id, action: deviceLockAction, reason: deviceLockReason.trim() }) })
+      const data = await res.json()
+      if (!res.ok || data.error) { toast.error(String(data.error || 'حصل خطأ في تنفيذ الطلب')); setDeviceLockBusy(false); return }
+      toast.success(deviceLockAction === 'lock' ? 'تم قفل جهاز ' + deviceLockFor.name + ' — المنصة هتقفل عنده على طول' : 'تم فتح جهاز ' + deviceLockFor.name + ' — يقدر يكمل عادي')
+      setDeviceLocks((m) => ({ ...m, [deviceLockFor.id]: deviceLockAction }))
+      setDeviceLockFor(null); setDeviceLockReason('')
+    } catch { toast.error('حصل خطأ في الاتصال') }
+    setDeviceLockBusy(false)
   }
 
   // ===== (و60) التحكم في نقاط الطالب — زود/خصم/تراجع =====
@@ -1024,6 +1047,12 @@ function StudentsManager({ onStatsRefresh, onViewImage }: { onStatsRefresh: () =
                   {((s as any).deviceId || (s as any).creationDeviceId) && (s as any).allowAllDevices !== true && (
                     <Button size="sm" variant="outline" className="h-8 px-2.5 text-xs border-amber-400 bg-amber-50 text-amber-700 hover:bg-amber-100 dark:bg-amber-900/20 dark:text-amber-400" onClick={() => handleUnbind(s.id)} title="فك ربط الجهاز — أول جهاز يسجل دخول بعد كده هيبقى هو جهاز الحساب الجديد للأبد"><RotateCcw className="h-3.5 w-3.5" />فك الربط</Button>
                   )}
+                  {/* (2026-س) قفل/فتح الجهاز — رسالة فورية تقفل المنصة عن الطالب من جهازه */}
+                  {deviceLocks[s.id] === 'lock' ? (
+                    <Button size="sm" variant="outline" className="h-8 px-2.5 text-xs border-emerald-400 bg-emerald-50 text-emerald-700 hover:bg-emerald-100 dark:bg-emerald-900/20 dark:text-emerald-400" onClick={() => { setDeviceLockFor(s); setDeviceLockAction('unlock'); setDeviceLockReason('') }} title="فتح الجهاز — يرجع الطالب يفتح المنصة عادي"><LockOpen className="h-3.5 w-3.5" />فتح الجهاز</Button>
+                  ) : (
+                    <Button size="sm" variant="outline" className="h-8 px-2.5 text-xs border-rose-400 bg-rose-50 text-rose-700 hover:bg-rose-100 dark:bg-rose-900/20 dark:text-rose-400" onClick={() => { setDeviceLockFor(s); setDeviceLockAction('lock'); setDeviceLockReason('') }} title="قفل الجهاز — المنصة هتقفل عن الطالب من جهازه لحد ما تفتحها"><Lock className="h-3.5 w-3.5" />قفل الجهاز</Button>
+                  )}
                   {s.status === 'pending' && (<>
                     <Button size="icon" variant="ghost" className="h-8 w-8 text-emerald-600 hover:bg-emerald-50 dark:hover:bg-emerald-900/20" onClick={() => handleAction(s.id, 'approved')} title="مقبول - مجاني"><Check className="h-4 w-4" /></Button>
                     <Button size="icon" variant="ghost" className="h-8 w-8 text-amber-600 hover:bg-amber-50 dark:hover:bg-amber-900/20" onClick={() => handleAction(s.id, 'paid')} title="بفلوس"><span className="text-sm font-bold">$</span></Button>
@@ -1051,6 +1080,31 @@ function StudentsManager({ onStatsRefresh, onViewImage }: { onStatsRefresh: () =
           </div>
         )}
       </CardContent>
+
+      {/* (2026-س) دايلوج قفل/فتح جهاز الطالب — سبب اختياري بيوصّل للطالب */}
+      <Dialog open={!!deviceLockFor} onOpenChange={(v) => { if (!v) setDeviceLockFor(null) }}>
+        <DialogContent className="max-w-md">
+          <DialogHeader>
+            <DialogTitle className="text-base flex items-center gap-2">
+              {deviceLockAction === 'lock' ? '🔒 قفل جهاز: ' : '🔓 فتح جهاز: '}{deviceLockFor?.name}
+            </DialogTitle>
+          </DialogHeader>
+          <div className="space-y-3">
+            <p className="text-xs text-muted-foreground leading-relaxed">
+              {deviceLockAction === 'lock'
+                ? 'هتتبعت رسالة فورية لجهاز الطالب تقفل المنصة عنده خالص — مش هيعرف يكمل لحد ما تفتح له الجهاز من هنا.'
+                : 'هتتبعت رسالة فورية لجهاز الطالب تفتح المنصة عنده تاني ويرجع يكمل عادي.'}
+            </p>
+            <div className="space-y-2">
+              <Label className="text-xs">السبب (اختياري — بيظهر للطالب)</Label>
+              <Input placeholder={deviceLockAction === 'lock' ? 'مثال: الحساب متوقف مؤقتًا — تواصل معي' : 'مثال: اتصلنا بيك — خش عادي'} value={deviceLockReason} onChange={(e) => setDeviceLockReason(e.target.value)} className="h-9" />
+            </div>
+            <Button className="w-full" disabled={deviceLockBusy} onClick={submitDeviceLock}>
+              {deviceLockBusy ? <Loader2 className="h-4 w-4 ml-1 animate-spin" /> : (deviceLockAction === 'lock' ? '🔒 اقلب الجهاز' : '🔓 افتح الجهاز')}
+            </Button>
+          </div>
+        </DialogContent>
+      </Dialog>
 
       {/* (و60) دايلوج التحكم في نقاط الطالب — زود له أو خصم منه + تراجع عن أي تعديل يدوي */}
       <Dialog open={!!pointsDialogFor} onOpenChange={(v) => { if (!v) setPointsDialogFor(null) }}>
@@ -4739,31 +4793,6 @@ function AIExtractionPanel({ onRefresh, adminId }: { onRefresh: () => void; admi
     }
     setBackfillBusy(false)
   }
-  /* (ز43) تنظيف رموز الاستخراج — حرف الـ N وبقايا \n \a \b + تفكيك الاختيارات المدموجة
-     — ضغطة واحدة بتنضف كل الواجبات والامتحانات ونماذجها المتخزنة */
-  const [cleanupBusy, setCleanupBusy] = useState(false)
-  var runCleanupGarbage = async function () {
-    if (cleanupBusy) return
-    if (!adminId) { toast.error('مفيش جلسة أدمن — سجل دخول تاني', { duration: 8000 }); return }
-    setCleanupBusy(true)
-    try {
-      var resC = await fetch('/api/cleanup-extraction', {
-        method: 'POST', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ adminId: adminId }),
-      })
-      var dC = await resC.json()
-      if (!resC.ok) { toast.error(dC.error || 'فشل التنظيف — جرب تاني', { duration: 8000 }); return }
-      if (dC.fixed > 0) {
-        toast.success('اتنضفت ' + dC.fixed + ' سجل (اتفحص ' + dC.scanned + ') ✓ — واجبات: ' + dC.homeworks + ' • امتحانات: ' + dC.exams + ' • نماذج: ' + dC.models + ' — حرف الـ N وكل الرموز الغريبة اتشالوا والاختيارات المدموجة اتفككت', { duration: 12000 })
-      } else {
-        toast.success('كل الأسئلة نضيفة أصلًا — مفيش رموز غريبة في ' + dC.scanned + ' سجل ✓', { duration: 8000 })
-      }
-      onRefresh()
-    } catch (e) {
-      toast.error('فشل التنظيف — جرب تاني', { duration: 8000 })
-    }
-    setCleanupBusy(false)
-  }
   const [retryingCrop, setRetryingCrop] = useState<boolean>(false)
   /* (و52) محرر القص اليدوي — الهدف المفتوح دلوقتي (سؤال أو اختيار) */
   const [cropEdit, setCropEdit] = useState<FigureCropTarget | null>(null)
@@ -5732,22 +5761,11 @@ function AIExtractionPanel({ onRefresh, adminId }: { onRefresh: () => void; admi
             <MonitorPlay className="h-4 w-4" /> من درس
           </button>
           {/* (2026-و40) وضع الكتاب — صفحات محددة من كتاب كبير */}
-          {/* (ز42) لما يدوس «كتاب» الفلتر بيتظبط على مرحلة الواجب نفسه أوتوماتيك — كتب المرحلة هي اللي تظهر الأول */}
-          <button type="button" onClick={function() { setInputMode('book'); if (grade && !bookGradeFilter) setBookGradeFilter(grade); if (savedBooks.length === 0 && !savedBooksLoading) loadSavedBooks() }} className={"flex-1 flex items-center justify-center gap-1.5 py-2 rounded-md text-sm font-medium transition-all " + (inputMode === 'book' ? 'bg-card shadow-sm text-foreground' : 'text-muted-foreground hover:text-foreground')}>
+          <button type="button" onClick={function() { setInputMode('book'); if (savedBooks.length === 0 && !savedBooksLoading) loadSavedBooks() }} className={"flex-1 flex items-center justify-center gap-1.5 py-2 rounded-md text-sm font-medium transition-all " + (inputMode === 'book' ? 'bg-card shadow-sm text-foreground' : 'text-muted-foreground hover:text-foreground')}>
             <BookOpen className="h-4 w-4" /> كتاب
           </button>
         </div>
 
-        {/* (ز43) تنظيف رموز الاستخراج — حرف الـ N وبقايا escapes + تفكيك الاختيارات المدموجة */}
-        <button
-          type="button"
-          onClick={runCleanupGarbage}
-          disabled={cleanupBusy}
-          className="w-full flex items-center justify-center gap-2 py-2.5 rounded-lg border border-rose-300 bg-rose-50 dark:bg-rose-950/30 dark:border-rose-800 text-rose-800 dark:text-rose-200 text-xs font-medium hover:bg-rose-100 dark:hover:bg-rose-900/40 transition-colors disabled:opacity-60"
-        >
-          {cleanupBusy ? <Loader2 className="h-4 w-4 animate-spin" /> : <span>🧹</span>}
-          {cleanupBusy ? 'بيينضف…' : 'تنظيف رموز الاستخراج — حرف الـ N والرموز الغريبة + تفكيك الاختيارات المدموجة (ضغطة واحدة على كل الواجبات والامتحانات)'}
-        </button>
         {/* (و51) إصلاح شامل — أسئلة قديمة اتحفظت ورسماتها ناقصة عند الطلاب */}
         <button
           type="button"
@@ -5955,16 +5973,6 @@ function AIExtractionPanel({ onRefresh, adminId }: { onRefresh: () => void; admi
                 </div>
               )}
             </div>
-            {/* (ز42) شارة الكتاب المفتوح — تأكيد واضح: الاستخراج هينزل من الكتاب ده بالظبط */}
-            {bookFile && bookNumPages > 0 && (
-              <div className="flex items-start gap-2 p-2.5 rounded-lg border border-emerald-400/50 bg-emerald-500/10">
-                <span className="text-lg leading-none mt-0.5">📕</span>
-                <div className="min-w-0 flex-1">
-                  <p className="text-xs font-bold text-emerald-700 dark:text-emerald-400 truncate">الكتاب المفتوح: {bookName || bookFile.name} ✓</p>
-                  <p className="text-[10px] text-emerald-700/80 dark:text-emerald-400/80 mt-0.5">ده المصدر اللي هيطلع منه الاستخراج — الصفحات هتتوخذ من الكتاب ده بالظبط ({bookNumPages} صفحة). عايز كتاب تاني؟ اختاره من «الكتب المحفوظة» فوق أو ارفع ملف جديد.</p>
-                </div>
-              </div>
-            )}
             {bookFile && <p className="text-xs text-muted-foreground text-center">{(bookFile.size / 1024 / 1024).toFixed(1)} MB</p>}
             {bookNumPages > 0 && <p className="text-xs text-center font-medium text-sky-600 dark:text-sky-400">عدد صفحات الكتاب: {bookNumPages}</p>}
             {/* (2026-و108) ٣ — كتابة أرقام الصفحات — طلب المستر الحرفي:

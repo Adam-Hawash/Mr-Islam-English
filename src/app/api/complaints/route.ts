@@ -11,6 +11,7 @@
 import { NextResponse } from 'next/server'
 import { db, safeWrite } from '@/lib/db'
 import { ensureDeviceMessageTables } from '@/lib/device-messages'
+import { requireAdmin, requireSelfOrAdmin } from '@/lib/auth'
 
 export var maxDuration = 10
 
@@ -145,6 +146,16 @@ export async function GET(request: Request) {
     var studentId = cleanText(url.searchParams.get('studentId'), 64)
     var status = cleanText(url.searchParams.get('status'), 20)
 
+    /* (حماية) شكاوى طالب واحد = صاحبها أو أدمن — القايمة الكاملة (بالأسماء
+       والتليفونات) للأدمن فقط. الـ POST العام (بدون حساب) زي ما هو. */
+    if (studentId) {
+      const authSelf = await requireSelfOrAdmin(request, studentId)
+      if (authSelf instanceof NextResponse) return authSelf
+    } else {
+      const authAdmin = await requireAdmin(request)
+      if (authAdmin instanceof NextResponse) return authAdmin
+    }
+
     var rows: any[] = []
     if (studentId) {
       // الطالب يشوف شكاواه هو بس
@@ -219,7 +230,7 @@ export async function GET(request: Request) {
     }
 
     var newCount = rows.filter(function (r) { return r.status === 'new' }).length
-    return NextResponse.json({ complaints: rows, newCount: newCount })
+    return NextResponse.json({ complaints: rows, newCount: newCount }, { headers: { 'Cache-Control': 'no-store' } })
   } catch (error) {
     console.error('[Complaints] GET error:', error)
     return NextResponse.json({ complaints: [], newCount: 0, error: 'حصلت مشكلة في السيرفر' }, { status: 500 })

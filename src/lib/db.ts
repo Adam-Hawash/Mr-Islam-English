@@ -50,29 +50,47 @@ if (process.env.NODE_ENV !== "production") {
   globalForPrisma.prisma = db;
 }
 
-/* (ز43) withRetry + safeWrite — نفس منطق المنصة المرجعية: كتابة/قراءة
-   SQLite بتتقابل أحيانًا مع «database is locked» (SQLITE_BUSY) أو انقطاع
-   لحظي — بدل ما العملية تقع، بنعيد المحاولة بتأخير متزايد. backfill-figures
-   و cleanup-extraction و sequential-guard بيلفوا كتاباتهم بيها. */
-export async function withRetry(fn: () => Promise<any>, retries: number = 3, delayMs: number = 200): Promise<any> {
-  for (var attempt = 0; attempt <= retries; attempt++) {
+// ============================================================
+// (2026-س) استعادة أدوات الكتابة الآمنة — كانت مفقودة من نسخة db.ts
+// وكل راوتات الكتابة بتستوردها:
+//   safeWrite(fn)  → تسلسل الكتابات (SQLite lock واحد في نفس اللحظة)
+//                    + إعادة محاولة تلقائية على الأخطاء اللحظية.
+//   withRetry(fn)  → إعادة محاولة عامة على أخطاء الشبكة/الانشغال.
+// ============================================================
+let writeChain: Promise<any> = Promise.resolve();
+
+const RETRYABLE =
+  /SQLITE_BUSY|SQLITE_LOCKED|database is locked|database table is locked|CONNRESET|ECONNRESET|ETIMEDOUT|socket hang up|Connection terminated|BUSY/i;
+
+export async function withRetry<T>(
+  fn: () => Promise<T>,
+  attempts = 4,
+  baseDelay = 150
+): Promise<T> {
+  let lastErr: any = null;
+  for (let i = 0; i < attempts; i++) {
     try {
       return await fn();
-    } catch (error: any) {
-      var msg = (error && (error.message || "")) || "";
-      var code = (error && (error.code || "")) || "";
-      var isLocked = msg.indexOf("database is locked") !== -1 || code === "SQLITE_BUSY";
-      var isTransient = code === "CONNRESET" || code === "ECONNRESET" || code === "ETIMEDOUT";
-      if ((isLocked || isTransient) && attempt < retries) {
-        await new Promise(function (r) { setTimeout(r, delayMs * (attempt + 1)); });
-        continue;
-      }
-      throw error;
+    } catch (e: any) {
+      lastErr = e;
+      let msg = String((e && (e.message || e.code)) || e || "");
+      if (!RETRYABLE.test(msg) || i === attempts - 1) throw e;
+      await new Promise(function (r) {
+        setTimeout(r, baseDelay * (i + 1) + Math.random() * 100);
+      });
     }
   }
-  throw new Error("withRetry: unexpected fallthrough");
+  throw lastErr;
 }
 
-export async function safeWrite(fn: () => Promise<any>) {
-  return withRetry(fn, 3, 300);
+export function safeWrite<T>(fn: () => Promise<T>): Promise<T> {
+  let run = writeChain.then(function () {
+    return withRetry(fn);
+  });
+  writeChain = run.then(
+    function () {},
+    function () {}
+  );
+  return run;
 }
+

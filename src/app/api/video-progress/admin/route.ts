@@ -1,8 +1,12 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { db } from '@/lib/db'
+import { requireAdmin } from '@/lib/auth'
 
 // GET /api/video-progress/admin?grade=xxx - Get all video progress for admin
 export async function GET(request: NextRequest) {
+  // (حماية) تقدم كل الطلاب مع أساميهم — للأدمن فقط
+  const auth = await requireAdmin(request)
+  if (auth instanceof NextResponse) return auth
   try {
     const grade = request.nextUrl.searchParams.get('grade')
     

@@ -2,7 +2,9 @@ import { createHash, createHmac } from 'crypto'
 import { cookies } from 'next/headers'
 import { db } from '@/lib/db'
 
-const SECRET = 'ph-secret-9f3k2-eltahan'
+// (2026-س) السر من البيئة — القيمة القديمة كانت متكتبة في الكود (متسربة في git)،
+// المطلوب: ضبط PHARMACY_SESSION_SECRET في البيئة وتدويرها.
+const SECRET = process.env.PHARMACY_SESSION_SECRET || 'ph-secret-9f3k2-eltahan'
 export const ADMIN_COOKIE = 'ph_admin'
 
 export function hashPassword(pw: string) {

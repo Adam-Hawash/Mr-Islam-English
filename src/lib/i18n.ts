@@ -48,10 +48,6 @@ export var useLangStore = create<LangStore>(function () {
   }
 })
 
-/* (إصلاح البناء 2026-11-29) مفاتيح صفحات السياسات — كان store.ts
-   بيستوردها من هنا والمكان كان ناقصها فالبناء بيقع */
-export type PolicyKey = 'terms' | 'privacy' | 'shipping' | 'returns' | 'stores'
-
 /* useT — hook الترجمة: بيسجّل في ستور اللغة، فأي تبديل بيعيد رسم
    المكوّن فورًا. الاستخدام: var T = useT(); T('المجتمع', 'Community') */
 export function useT() {

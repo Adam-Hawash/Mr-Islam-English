@@ -10,10 +10,20 @@
 // ثنائية اللغة من غير useT — بتقرأ مفتاح اللغة من localStorage
 // (langKey) عشان نفس الملف يشتغل في كل المنصات.
 // ============================================================
+// (2026-س) بوابة قفل الجهاز — DeviceLockGate
+// ------------------------------------------------------------
+// بطلب المستر: «نغلق الجهاز» — لما الأدمن يقفل جهاز طالب من لوحة
+// التحكم بتتبعت رسالة kind='lock' لجهازه، والبوابة دي بتقفل المنصة
+// بالكامل (اوفرلاي ملء الشاشة) لحد ما توصل رسالة kind='unlock' أحدث.
+// • فحص أول ما تتركيب + كل 60 ثانية طول ما هي مركّبة
+// • الأحدث يغلب: آخر رسالة lock/unlock في القايمة هي اللي بتحدد الحالة
+// • رسايل lock/unlock عمرها ما بتتعلم مقروءة من الكلينت — القفل عمره
+//   ما بيرفع مع تعليم رسايل الشكاوى مقروءة، وبيفتح بس برسالة unlock
+// ============================================================
 import { useEffect, useState } from 'react'
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { Button } from '@/components/ui/button'
-import { BadgeCheck } from 'lucide-react'
+import { BadgeCheck, Lock } from 'lucide-react'
 
 var DEVICE_KEY = 'mg-device-id'
 
@@ -33,7 +43,15 @@ function readDeviceId(): string {
   }
 }
 
-type Msg = { id: string; title: string; body: string; createdAt?: string }
+/* (2026-س) kind بييجي مع الرد دلوقتي — رسايل قفل/فتح الجهاز مش شكاوى */
+type Msg = { id: string; title: string; body: string; kind?: string; createdAt?: string }
+
+/* رسايل قفل/فتح الجهاز — ليها بوابة لوحدها (DeviceLockGate) وممنوع
+   تظهر في دايلوج حل الشكاوى ولا تتعلم مقروءة مع الـ ack بتاعه */
+function isLockKind(m: Msg): boolean {
+  var k = String((m && m.kind) || '')
+  return k === 'lock' || k === 'unlock'
+}
 
 export function DeviceMessages({ langKey = 'mg_lang' }: { langKey?: string }) {
   var [open, setOpen] = useState(false)
@@ -52,8 +70,10 @@ export function DeviceMessages({ langKey = 'mg_lang' }: { langKey?: string }) {
         var data: any = {}
         try { data = await res.json() } catch (e) {}
         var list = Array.isArray(data && data.messages) ? data.messages : []
-        if (list.length > 0) {
-          setMessages(list)
+        /* (2026-س) رسايل lock/unlock بتتعامل في DeviceLockGate — مش هنا */
+        var dialogMsgs = list.filter(function (m: Msg) { return !isLockKind(m) })
+        if (dialogMsgs.length > 0) {
+          setMessages(dialogMsgs)
           setOpen(true)
         }
       } catch (e) {}
@@ -107,5 +127,80 @@ export function DeviceMessages({ langKey = 'mg_lang' }: { langKey?: string }) {
         </Button>
       </DialogContent>
     </Dialog>
+  )
+}
+
+/* ============================================================
+   (2026-س) DeviceLockGate — بوابة قفل الجهاز
+   ------------------------------------------------------------
+   بتركب في بورتال الطالب (StudentPortal) — بتفحص رسايل الجهاز أول
+   ما تتركيب وكل 60 ثانية. لو آخر رسالة lock/unlock كانت lock:
+   اوفرلاي ملء الشاشة بيقفل المنصة خالص + منع سكرول الصفحة.
+   القفل مش بيرفع لو الرسايل اتعلّمت مقروءة — بيرفع بس برسالة unlock
+   أحدث منه (الأحدث يغلب). مفيش زرار «فهمت» هنا عن قصد — القفل
+   بيفتح من لوحة المستر بس.
+   ============================================================ */
+var LOCK_POLL_MS = 60000
+
+export function DeviceLockGate() {
+  var [locked, setLocked] = useState(false)
+  var [lockBody, setLockBody] = useState('')
+
+  /* فحص فوري أول ما تتركيب + كل 60 ثانية طول ما هي مركّبة */
+  useEffect(function () {
+    var tick = async function () {
+      try {
+        var dev = readDeviceId()
+        if (!dev) return
+        var res = await fetch('/api/device-messages?deviceId=' + encodeURIComponent(dev))
+        var data: any = {}
+        try { data = await res.json() } catch (e) {}
+        var list = Array.isArray(data && data.messages) ? data.messages : []
+        /* القايمة بترتب بالأحدث الأول — أول رسالة lock/unlock هي الأحدث */
+        for (var i = 0; i < list.length; i++) {
+          var k = String((list[i] && list[i].kind) || '')
+          if (k !== 'lock' && k !== 'unlock') continue
+          if (k === 'lock') {
+            setLocked(true)
+            setLockBody(String((list[i] && list[i].body) || ''))
+          } else {
+            setLocked(false)
+            setLockBody('')
+          }
+          break
+        }
+      } catch (e) {}
+    }
+    tick()
+    var iv = setInterval(tick, LOCK_POLL_MS)
+    return function () { clearInterval(iv) }
+  }, [])
+
+  /* القفل بيقفل سكرول الصفحة خالص — وبيرجع زي ما كان لما يفتح */
+  useEffect(function () {
+    try {
+      if (locked) document.body.style.overflow = 'hidden'
+      else document.body.style.overflow = ''
+    } catch (e) {}
+    return function () {
+      try { document.body.style.overflow = '' } catch (e) {}
+    }
+  }, [locked])
+
+  if (!locked) return null
+
+  return (
+    <div className="fixed inset-0 z-[9999] bg-slate-950/95 flex items-center justify-center p-4" dir="rtl" role="alert">
+      <div className="w-full max-w-sm rounded-2xl border border-rose-500/40 bg-slate-900 p-6 text-center shadow-2xl space-y-3">
+        <span className="mx-auto h-16 w-16 rounded-full bg-rose-500/15 text-rose-400 flex items-center justify-center">
+          <Lock className="h-8 w-8" />
+        </span>
+        <h2 className="text-xl font-black text-white">المنصة مقفلة</h2>
+        <p className="text-sm text-slate-300 whitespace-pre-wrap break-words leading-relaxed">
+          {lockBody || 'المنصة مقفلة من المستر — لو ده غلط تواصل مع المستر'}
+        </p>
+        <p className="text-xs text-slate-400 leading-relaxed">لو ده غلط تواصل مع المستر</p>
+      </div>
+    </div>
   )
 }

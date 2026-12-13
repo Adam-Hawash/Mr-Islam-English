@@ -1,13 +1,13 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { db } from '@/lib/db'
-import { getAdminEmailFromRequest } from '@/lib/admin-auth'
+import { requireAdmin } from '@/lib/pharmacy/auth'
 
 export const dynamic = 'force-dynamic'
 
 type RouteCtx = { params: Promise<{ id: string }> }
 
 export async function PATCH(req: NextRequest, ctx: RouteCtx) {
-  const adminEmail = getAdminEmailFromRequest(req)
+  const adminEmail = await requireAdmin()
   if (!adminEmail) return NextResponse.json({ error: 'غير مصرح' }, { status: 401 })
   try {
     const { id } = await ctx.params
@@ -24,7 +24,7 @@ export async function PATCH(req: NextRequest, ctx: RouteCtx) {
     if (body.sortOrder !== undefined && Number.isFinite(Number(body.sortOrder)))
       data.sortOrder = Math.floor(Number(body.sortOrder))
 
-    const updated = await db.category.update({ where: { id: Number(id) }, data })
+    const updated = await db.category.update({ where: { id }, data })
     return NextResponse.json({ category: updated })
   } catch (error) {
     console.error('PATCH /api/pharmacy/admin/categories/[id] failed:', error)
@@ -33,18 +33,18 @@ export async function PATCH(req: NextRequest, ctx: RouteCtx) {
 }
 
 export async function DELETE(req: NextRequest, ctx: RouteCtx) {
-  const adminEmail = getAdminEmailFromRequest(req)
+  const adminEmail = await requireAdmin()
   if (!adminEmail) return NextResponse.json({ error: 'غير مصرح' }, { status: 401 })
   try {
     const { id } = await ctx.params
-    const count = await db.product.count({ where: { categoryId: Number(id) } })
+    const count = await db.product.count({ where: { categoryId: id } })
     if (count > 0) {
       return NextResponse.json(
         { error: `لا يمكن حذف الفئة — فيها ${count} منتج. انقل المنتجات أولًا.` },
         { status: 400 }
       )
     }
-    await db.category.delete({ where: { id: Number(id) } })
+    await db.category.delete({ where: { id } })
     return NextResponse.json({ ok: true })
   } catch (error) {
     console.error('DELETE /api/pharmacy/admin/categories/[id] failed:', error)

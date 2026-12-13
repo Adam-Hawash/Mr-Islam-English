@@ -14,7 +14,8 @@
    ============================================================ */
 import { NextRequest, NextResponse } from 'next/server'
 import { db, safeWrite } from '@/lib/db'
-import { ensureParentStudentTable, linkParentStudent, listParentStudents, normPhone, normName, normPwd } from '@/lib/parent-students'
+import { ensureParentStudentTable, linkParentStudent, listParentStudents, normPhone, normName } from '@/lib/parent-students'
+import { readSession, rateLimit, rateLimited, verifyPassword, hashPassword } from '@/lib/auth'
 
 var parentDdlDone: Promise<void> | null = null
 function ensureParentTable(): Promise<void> {
@@ -39,8 +40,17 @@ function studentsOut(students: any[]): any[] {
 
 export async function POST(request: NextRequest) {
   try {
+    /* (حماية) جلسة ولي أمر موقّعة إجبارية — parentId من الكوكي مش من البادي */
+    const sess = readSession(request)
+    if (!sess || sess.role !== 'parent' || sess.scope !== 'full') {
+      return NextResponse.json({ error: 'جلسة ولي الأمر منتهية — سجل دخول تاني' }, { status: 401 })
+    }
+    /* (حماية) حد أقصى 10 إضافات/دقيقة لكل حساب */
+    const rl = rateLimit('parent-add:' + sess.sub, 10)
+    if (!rl.ok) return rateLimited(rl.retryAfter)
+
     var body = await request.json().catch(function () { return ({} as any) })
-    var parentId = String(body.parentId || '')
+    var parentId = sess.sub
     var mode = String(body.mode || 'link')
     if (!parentId) return NextResponse.json({ error: 'طلب ناقص' }, { status: 400 })
 
@@ -80,7 +90,8 @@ export async function POST(request: NextRequest) {
       if (!nameOk) {
         return NextResponse.json({ error: 'الاسم مش مطابق لحساب الطالب المسجل بالرقم ده' }, { status: 400 })
       }
-      if (normPwd(student.password) !== normPwd(studentPassword)) {
+      /* (حماية) باسورد الطالب نص صريح أو bcrypt — verifyPassword بيتعامل مع الاتنين */
+      if (!verifyPassword(studentPassword, String(student.password || ''), true)) {
         return NextResponse.json({ error: 'باسورد الطالب غلط — اكتب نفس الباسورد اللي ابنك بيدخل بيه في المنصة' }, { status: 400 })
       }
       var storedParentPhone = normPhone(String(student.parentPhone || ''))
@@ -113,7 +124,7 @@ export async function POST(request: NextRequest) {
       await safeWrite(function () {
         return db.$executeRawUnsafe(
           "INSERT INTO Student (id, name, phone, password, grade, status, parentName, parentPhone, createdAt, updatedAt) VALUES (?, ?, ?, ?, ?, 'pending', ?, ?, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)",
-          pid, newName, newPhone, newPwd, newGrade || '', String(parent.name || ''), parentPhoneNorm
+          pid, newName, newPhone, hashPassword(newPwd), newGrade || '', String(parent.name || ''), parentPhoneNorm
         )
       })
       await linkParentStudent(parent.id, pid)

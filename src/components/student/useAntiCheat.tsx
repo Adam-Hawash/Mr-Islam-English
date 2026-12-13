@@ -46,6 +46,9 @@ export interface AntiCheatOptions {
   onGiveUp?: () => void
   /* بيتنادى مع كل مخالفة جديدة (للتوست/اللوج) */
   onStrike?: (strikes: number) => void
+  /* (2026-س) وضع الامتحان الآمن — الخروج من ملء الشاشة أثناء الامتحان
+     بيتحسب مخالفة بنفس العدّاد (للاستخدام في الامتحانات بس) */
+  kiosk?: boolean
 }
 
 export function useAntiCheat(opts: AntiCheatOptions) {
@@ -130,6 +133,23 @@ export function useAntiCheat(opts: AntiCheatOptions) {
     }
   }, [active, registerDeparture])
 
+  /* (2026-س) وضع الامتحان الآمن — الخروج من ملء الشاشة أثناء امتحان شغال =
+     مخالفة بنفس عدّاد المغادرة (registerDeparture نفسه — حارس 800ms بمنع
+     عدّ المخالفة مرتين لو حصلت مع تغيير التبويب في نفس اللحظة).
+     ملاحظة: لو ملء الشاشة مش متاح أصلاً (iOS Safari) الحدث ده مش بيحصل
+     فمفيش أي تأثير. ممنوع منع كليك يمين أو مفاتيح F12 — طلب المستر الصريح. */
+  var kiosk = !!opts.kiosk
+  useEffect(function () {
+    if (!active || !kiosk) return
+    var onFs = function () {
+      if (!document.fullscreenElement) registerDeparture()
+    }
+    document.addEventListener('fullscreenchange', onFs)
+    return function () {
+      document.removeEventListener('fullscreenchange', onFs)
+    }
+  }, [active, kiosk, registerDeparture])
+
   /* ===== (2026-و73) إعفاء نافذة رفع الصورة/الكاميرا من المغادرة =====
    * فتح نافذة اختيار الملف أو كاميرا الجهاز بتعمل blur/visibilitychange
    * لحظي — وده كان بيتحسب مخالفة ويوصّل الطالب للتسليم التلقائي غلط.
@@ -199,6 +219,92 @@ export function useAntiCheat(opts: AntiCheatOptions) {
     suspend: function () { suspendedRef.current = suspendedRef.current + 1 },
     resume: function () { suspendedRef.current = Math.max(0, suspendedRef.current - 1); lastStrikeAtRef.current = 0 },
   }
+}
+
+/* ============================================================
+   (2026-س) وضع الامتحان الآمن — Exam Kiosk
+   ------------------------------------------------------------
+   • enter() — بتندى جوه حدث المستخدم (كليك «ابدأ الامتحان»):
+       ملء الشاشة + Screen Wake Lock (عشان الشاشة ما تنامش وسط الحل).
+       iOS Safari ممكن يرفض ملء الشاشة — الفشل بيتم تجاهله خالص.
+   • release() — نهاية الامتحان: فك قفل السكون + الخروج من ملء الشاشة.
+   • إعادة امتصاص قفل السكون أوتوماتيك لما الصفحة ترجع ظاهرة
+     (السنتينل بيتحرر لوحده لما الصفحة تختفي) — طول ما الامتحان شغال.
+   ============================================================ */
+export interface ExamKioskOptions {
+  /* الامتحان شغال دلوقتي (من أول بدء لحد التسليم/الخروج) */
+  active: boolean
+}
+
+export function useExamKiosk(opts: ExamKioskOptions) {
+  var active = !!opts.active
+  var wakeLockRef = useRef<any>(null)
+
+  var acquireWakeLock = useCallback(function () {
+    try {
+      var nav: any = navigator
+      if (nav.wakeLock && nav.wakeLock.request) {
+        var req = nav.wakeLock.request('screen')
+        if (req && typeof req.then === 'function') {
+          req.then(function (sentinel: any) { wakeLockRef.current = sentinel }).catch(function () {})
+        }
+      }
+    } catch (e) {}
+  }, [])
+
+  /* الدخول — لازم تتندى جوه حدث المستخدم (قبل أي await عشان الإيماءة ما تفوتش) */
+  var enter = useCallback(function () {
+    try {
+      var el: any = document.documentElement
+      if (!document.fullscreenElement && el.requestFullscreen) {
+        var p = el.requestFullscreen()
+        if (p && typeof p.catch === 'function') p.catch(function () {})
+      }
+    } catch (e) {}
+    acquireWakeLock()
+  }, [acquireWakeLock])
+
+  /* الخروج — نهاية الامتحان: فك قفل السكون + رجوع من ملء الشاشة */
+  var release = useCallback(function () {
+    try {
+      var wl = wakeLockRef.current
+      if (wl) {
+        wakeLockRef.current = null
+        var r = wl.release()
+        if (r && typeof r.catch === 'function') r.catch(function () {})
+      }
+    } catch (e) {}
+    try {
+      if (document.fullscreenElement && document.exitFullscreen) {
+        var p = document.exitFullscreen()
+        if (p && typeof p.catch === 'function') p.catch(function () {})
+      }
+    } catch (e) {}
+  }, [])
+
+  /* نهاية الامتحان (active=false) → فك كل القفل + تنظيف لو المكوّن اترفع */
+  useEffect(function () {
+    if (!active) release()
+    return release
+  }, [active, release])
+
+  /* إعادة امتصاص قفل السكون لما الصفحة ترجع ظاهرة — طول ما الامتحان شغال
+     (الليستنر موجود بس طول ما active=true — بيتشال مع نهاية الامتحان) */
+  useEffect(function () {
+    if (!active) return
+    var onVis = function () {
+      if (document.visibilityState !== 'visible') return
+      var needsLock = true
+      try { needsLock = !wakeLockRef.current || wakeLockRef.current.released !== false } catch (e) {}
+      if (needsLock) acquireWakeLock()
+    }
+    document.addEventListener('visibilitychange', onVis)
+    return function () {
+      document.removeEventListener('visibilitychange', onVis)
+    }
+  }, [active, acquireWakeLock])
+
+  return { enter: enter, release: release }
 }
 
 /* مودال التحذير — بيقفل الشاشة لحد ما الطالب يضغط رجعت

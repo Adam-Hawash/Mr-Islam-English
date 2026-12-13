@@ -1,6 +1,7 @@
 // @ts-nocheck
 import { NextRequest, NextResponse, after } from 'next/server'
 import { db } from '@/lib/db'
+import { requireAdmin, requireSelfOrAdmin } from '@/lib/auth'
 import { gradeImageAnswer, gradeTextAnswer, extractImageMediaIds } from '@/lib/ai-image-grader'
 import { gradesLookPending, questionsHaveWriting } from '@/lib/regrade-core'
 import { finishPendingForExamResult } from '@/lib/finish-pending'
@@ -14,6 +15,16 @@ export async function GET(request: NextRequest) {
   const { searchParams } = new URL(request.url)
   const examId = searchParams.get('examId')
   const studentId = searchParams.get('studentId')
+
+  // (حماية) وضع الطالب (studentId) = بياناته هو بس — والتحليلات الكاملة
+  // (examId فقط أو ولا حاجة) للأدمن بس
+  if (studentId) {
+    const auth = await requireSelfOrAdmin(request, studentId)
+    if (auth instanceof NextResponse) return auth
+  } else {
+    const auth = await requireAdmin(request)
+    if (auth instanceof NextResponse) return auth
+  }
 
   // Student mode: all exam results for this student (raw SQL)
   if (studentId && !examId) {
@@ -55,7 +66,7 @@ export async function GET(request: NextRequest) {
         }
       } catch (e) {}
 
-      return NextResponse.json({ results: minimal })
+      return NextResponse.json({ results: minimal }, { headers: { 'Cache-Control': 'no-store' } })
     } catch (error) {
       console.error('Student exam results error:', error)
       try {
@@ -63,9 +74,9 @@ export async function GET(request: NextRequest) {
           'SELECT id, examId, submittedAt FROM ExamResult WHERE studentId = ?',
           studentId
         )
-        return NextResponse.json({ results: (rows2 || []).map(function(r: any) { return { id: r.id, examId: r.examId, submittedAt: r.submittedAt } }) })
+        return NextResponse.json({ results: (rows2 || []).map(function(r: any) { return { id: r.id, examId: r.examId, submittedAt: r.submittedAt } }) }, { headers: { 'Cache-Control': 'no-store' } })
       } catch (e2) {
-        return NextResponse.json({ results: [] })
+        return NextResponse.json({ results: [] }, { headers: { 'Cache-Control': 'no-store' } })
       }
     }
   }
@@ -117,16 +128,16 @@ export async function GET(request: NextRequest) {
             }
           })
         }
-        return NextResponse.json({ results: withGrades })
+        return NextResponse.json({ results: withGrades }, { headers: { 'Cache-Control': 'no-store' } })
       }
       var rows = await db.$queryRawUnsafe(
         'SELECT id, examId FROM ExamResult WHERE studentId = ? AND examId = ? LIMIT 1',
         studentId, examId
       )
-      return NextResponse.json({ results: rows || [] })
+      return NextResponse.json({ results: rows || [] }, { headers: { 'Cache-Control': 'no-store' } })
     } catch (error) {
       console.error('Exam result check error:', error)
-      return NextResponse.json({ results: [] })
+      return NextResponse.json({ results: [] }, { headers: { 'Cache-Control': 'no-store' } })
     }
   }
 
@@ -621,7 +632,7 @@ export async function GET(request: NextRequest) {
         totalMcq: mcqQs.length,
         totalWriting: writingQs.length,
       },
-    })
+    }, { headers: { 'Cache-Control': 'no-store' } })
   } catch (error) {
     console.error('Exam results error:', error)
     return NextResponse.json({ error: 'Failed to fetch results' }, { status: 500 })

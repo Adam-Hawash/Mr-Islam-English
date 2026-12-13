@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { db } from '@/lib/db'
-import { getAdminEmailFromRequest } from '@/lib/admin-auth'
+import { requireAdmin } from '@/lib/pharmacy/auth'
 import { toProductDTO, PRODUCT_INCLUDE, slugify } from '@/lib/pharmacy-queries'
 import { parseProductImages, MAX_PRODUCT_IMAGES } from '@/lib/types'
 import type { Prisma } from '@prisma/client'
@@ -37,7 +37,7 @@ function sanitizeImages(input: unknown): { ok: true; value: string } | { ok: fal
 }
 
 export async function GET(req: NextRequest) {
-  const adminEmail = getAdminEmailFromRequest(req)
+  const adminEmail = await requireAdmin()
   if (!adminEmail) return NextResponse.json({ error: 'غير مصرح' }, { status: 401 })
 
   try {
@@ -59,7 +59,7 @@ export async function GET(req: NextRequest) {
 }
 
 export async function POST(req: NextRequest) {
-  const adminEmail = getAdminEmailFromRequest(req)
+  const adminEmail = await requireAdmin()
   if (!adminEmail) return NextResponse.json({ error: 'غير مصرح' }, { status: 401 })
 
   try {
@@ -90,7 +90,7 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ error: 'السعر يجب أن يكون رقمًا أكبر من صفر' }, { status: 400 })
     if (!categoryId) return NextResponse.json({ error: 'اختر الفئة' }, { status: 400 })
 
-    const category = await db.category.findUnique({ where: { id: Number(categoryId) } })
+    const category = await db.category.findUnique({ where: { id: categoryId } })
     if (!category) return NextResponse.json({ error: 'الفئة غير موجودة' }, { status: 400 })
 
     let tagsJson = '[]'
@@ -121,15 +121,15 @@ export async function POST(req: NextRequest) {
         price,
         oldPrice: body.oldPrice != null && Number(body.oldPrice) > 0 ? Number(body.oldPrice) : null,
         emoji: body.emoji?.trim() || '💊',
-        skinType: body.skinType?.trim() || "",
-        size: body.size?.trim() || "",
+        skinType: body.skinType?.trim() || null,
+        size: body.size?.trim() || null,
         stock: Number.isFinite(Number(body.stock)) ? Math.max(0, Math.floor(Number(body.stock))) : 0,
         tags: tagsJson,
         images: images.value,
         bundleOffer: Boolean(body.bundleOffer),
         active: body.active === undefined ? true : Boolean(body.active),
-        categoryId: Number(categoryId),
-        brandId: body.brandId ? Number(body.brandId) : null,
+        categoryId,
+        brandId: body.brandId || null,
       },
       include: PRODUCT_INCLUDE,
     })

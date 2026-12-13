@@ -11,11 +11,15 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { db } from '@/lib/db'
 import { regradeHomeworkResult } from '@/lib/regrade-core'
+import { requireAdmin } from '@/lib/auth'
 
 export const runtime = 'nodejs'
 export const maxDuration = 180
 
 export async function POST(request: NextRequest) {
+  // زرار المستر — إعادة تصحيح للأدمن فقط
+  const auth = await requireAdmin(request)
+  if (auth instanceof NextResponse) return auth
   try {
     var body = await request.json()
     var resultId = body.resultId

@@ -1,6 +1,7 @@
 // @ts-nocheck
 import { NextRequest, NextResponse } from 'next/server'
 import { db } from '@/lib/db'
+import { requireAdmin } from '@/lib/auth'
 
 // Normalize grade names
 function normalizeGrade(grade: string): string {
@@ -24,6 +25,9 @@ function normalizeGrade(grade: string): string {
 
 // GET /api/students/analytics?grade=X - Get all students in grade with aggregated analytics
 export async function GET(request: NextRequest) {
+  // قائمة تحليلات تجمع بيانات طلاب كثيرين — للأدمن فقط
+  const auth = await requireAdmin(request)
+  if (auth instanceof NextResponse) return auth
   try {
     const { searchParams } = new URL(request.url)
     const grade = searchParams.get('grade')
@@ -203,7 +207,7 @@ export async function GET(request: NextRequest) {
 
     studentAnalytics.sort((a, b) => b.activityScore - a.activityScore)
 
-    return NextResponse.json({ students: studentAnalytics, gradeSummary })
+    return NextResponse.json({ students: studentAnalytics, gradeSummary }, { headers: { 'Cache-Control': 'no-store' } })
   } catch (error) {
     console.error('Students analytics error:', error)
     return NextResponse.json({ error: 'Failed to fetch analytics' }, { status: 500 })

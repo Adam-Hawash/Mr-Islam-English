@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { db } from '@/lib/db'
 import { ensureParentNotificationsTable, normalizeParentPhone } from '@/lib/parent-notify'
+import { readSession } from '@/lib/auth'
 
 /* (2026-و37/و38) شفاء ذاتي لجدول Parent — نفس حماية مسارَي الدخول والنتايج */
 var parentDdlDone: Promise<void> | null = null
@@ -42,7 +43,12 @@ async function resolveParent(parentId: string): Promise<any> {
 
 export async function GET(request: NextRequest) {
   try {
-    var parentId = new URL(request.url).searchParams.get('parentId') || ''
+    /* (حماية) جلسة ولي أمر موقّعة — parentId من الكوكي مش من الكويري */
+    const sess = readSession(request)
+    if (!sess || sess.role !== 'parent' || sess.scope !== 'full') {
+      return NextResponse.json({ error: 'جلسة ولي الأمر منتهية — سجل دخول تاني' }, { status: 401 })
+    }
+    const parentId = sess.sub
     if (!parentId) {
       return NextResponse.json({ error: 'طلب ناقص' }, { status: 400 })
     }
@@ -88,7 +94,7 @@ export async function GET(request: NextRequest) {
     var unread = 0
     for (var u = 0; u < list.length; u++) { if (!list[u].isRead) unread++ }
 
-    return NextResponse.json({ ok: true, notifications: list, unread: unread })
+    return NextResponse.json({ ok: true, notifications: list, unread: unread }, { headers: { 'Cache-Control': 'no-store' } })
   } catch (err) {
     console.error('Parent notifications GET error:', err)
     return NextResponse.json({ error: 'حدث خطأ مؤقت في السيرفر — جرب تاني بعد لحظات' }, { status: 500 })
@@ -97,9 +103,14 @@ export async function GET(request: NextRequest) {
 
 export async function PATCH(request: NextRequest) {
   try {
+    /* (حماية) جلسة ولي أمر موقّعة — parentId من الكوكي مش من البادي */
+    const sess = readSession(request)
+    if (!sess || sess.role !== 'parent' || sess.scope !== 'full') {
+      return NextResponse.json({ error: 'جلسة ولي الأمر منتهية — سجل دخول تاني' }, { status: 401 })
+    }
     var body: any = null
     try { body = await request.json() } catch (e) { body = null }
-    var parentId = body ? String(body.parentId || '') : ''
+    const parentId = sess.sub
     if (!parentId) {
       return NextResponse.json({ error: 'طلب ناقص' }, { status: 400 })
     }

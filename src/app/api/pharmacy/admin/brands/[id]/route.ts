@@ -1,13 +1,13 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { db } from '@/lib/db'
-import { getAdminEmailFromRequest } from '@/lib/admin-auth'
+import { requireAdmin } from '@/lib/pharmacy/auth'
 
 export const dynamic = 'force-dynamic'
 
 type RouteCtx = { params: Promise<{ id: string }> }
 
 export async function PATCH(req: NextRequest, ctx: RouteCtx) {
-  const adminEmail = getAdminEmailFromRequest(req)
+  const adminEmail = await requireAdmin()
   if (!adminEmail) return NextResponse.json({ error: 'غير مصرح' }, { status: 401 })
   try {
     const { id } = await ctx.params
@@ -21,7 +21,7 @@ export async function PATCH(req: NextRequest, ctx: RouteCtx) {
     if (typeof body.color === 'string' && body.color.trim()) data.color = body.color.trim()
     if (body.featured !== undefined) data.featured = Boolean(body.featured)
 
-    const updated = await db.brand.update({ where: { id: Number(id) }, data })
+    const updated = await db.brand.update({ where: { id }, data })
     return NextResponse.json({ brand: updated })
   } catch (error) {
     console.error('PATCH /api/pharmacy/admin/brands/[id] failed:', error)
@@ -30,18 +30,18 @@ export async function PATCH(req: NextRequest, ctx: RouteCtx) {
 }
 
 export async function DELETE(req: NextRequest, ctx: RouteCtx) {
-  const adminEmail = getAdminEmailFromRequest(req)
+  const adminEmail = await requireAdmin()
   if (!adminEmail) return NextResponse.json({ error: 'غير مصرح' }, { status: 401 })
   try {
     const { id } = await ctx.params
-    const count = await db.product.count({ where: { brandId: Number(id) } })
+    const count = await db.product.count({ where: { brandId: id } })
     if (count > 0) {
       return NextResponse.json(
         { error: `لا يمكن حذف الماركة — مربوطة بـ ${count} منتج` },
         { status: 400 }
       )
     }
-    await db.brand.delete({ where: { id: Number(id) } })
+    await db.brand.delete({ where: { id } })
     return NextResponse.json({ ok: true })
   } catch (error) {
     console.error('DELETE /api/pharmacy/admin/brands/[id] failed:', error)

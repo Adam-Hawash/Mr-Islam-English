@@ -12,7 +12,7 @@
 // ============================================================
 import { NextRequest, NextResponse } from 'next/server'
 import { db } from '@/lib/db'
-import { isAdmin } from '@/lib/video-guard'
+import { requireAdmin } from '@/lib/auth'
 import { resolveQuestionsForStudent } from '@/lib/exam-models'
 
 export const runtime = 'nodejs'
@@ -65,9 +65,10 @@ type QStat = {
 
 export async function GET(request: NextRequest) {
   try {
+    // (حماية) تحليلات الأسئلة بأسامي وأرقام الطلاب — للأدمن فقط (جلسة موقّعة)
+    const auth = await requireAdmin(request)
+    if (auth instanceof NextResponse) return auth
     var sp = new URL(request.url).searchParams
-    var admin = await isAdmin(sp.get('adminId'))
-    if (!admin) return NextResponse.json({ error: 'غير مصرح' }, { status: 401 })
 
     var type = String(sp.get('type') || '')
     var id = String(sp.get('id') || '')

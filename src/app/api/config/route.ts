@@ -1,8 +1,20 @@
 // @ts-nocheck
-import { NextResponse } from 'next/server'
+import { NextRequest, NextResponse } from 'next/server'
+import { z } from 'zod'
 import { db, safeWrite } from '@/lib/db'
+import { readSession, requireAdmin, audit } from '@/lib/auth'
 
-var DEFAULTS = {
+// (2026-س) مفاتيح ممنوع تخرج في رد عام نهائيًا — كانت resend_api_key
+// بتترجع لأي زائر عن طريق GET /api/config
+const SECRET_KEY_PATTERN = /api[_-]?key|apikey|secret|token|password|webhook|private|bearer|credential|vapid[_-]?private/i
+const SYSTEM_KEYS = ['session_secret_v1', 'pwd_secure_v1', 'pwd_force_reset', 'device_reset_v5']
+function isSecretKey(key) {
+  let k = String(key || '').toLowerCase()
+  if (SYSTEM_KEYS.indexOf(k) !== -1) return true
+  return SECRET_KEY_PATTERN.test(k)
+}
+
+let DEFAULTS = {
   // === Navbar ===
   navbar_brand: 'Math Genius',
   navbar_subtitle: 'مستر وائل خضير',
@@ -127,13 +139,24 @@ var DEFAULTS = {
   payment_fawry: '',
 }
 
-export async function GET() {
+export async function GET(request) {
   try {
-    var configs = await db.siteConfig.findMany()
-    var map = Object.assign({}, DEFAULTS)
-    for (var i = 0; i < configs.length; i++) {
-      var c = configs[i]
+    let session = null
+    try { session = readSession(request) } catch (e) {}
+    let isAdmin = !!session && session.role === 'admin' && session.scope === 'full'
+
+    let configs = await db.siteConfig.findMany()
+    let map = Object.assign({}, DEFAULTS)
+    for (let i = 0; i < configs.length; i++) {
+      let c = configs[i]
+      // (2026-س) المفاتيح السرية ممنوعة على الجميع — ومفاتيح النظام للأدمن بس
+      if (isSecretKey(c.key)) continue
+      if (!isAdmin && SYSTEM_KEYS.indexOf(c.key) !== -1) continue
       map[c.key] = c.value
+    }
+    // حتى القيم الافتراضية اللي فيها مفاتيح — تتشال من الرد العام
+    if (!isAdmin) {
+      for (let dk in map) { if (isSecretKey(dk)) delete map[dk] }
     }
     /* (و80) إصلاح جذري لعلة «عدّل حاجة في الأدمن وبعد الـ reload بترجع زي ما كانت»:
      * القراءة هنا بقت **زي ما هي من قاعدة البيانات من غير أي تعديل أو تصحيح مفروض** —
@@ -142,24 +165,41 @@ export async function GET() {
      * التكرار على القراءة كان بيلغي أي تعديل يعمله الأدمن فورًا فيظهرله إن
      * «التغييرات بترجع» رغم إنها متخزنة فعلًا. أي تعديل من الأدمن دلوقتي بيتخزن
      * وبيترجع زي ما هو. */
-    return NextResponse.json(map)
+    return NextResponse.json(map, { headers: { 'Cache-Control': 'no-store' } })
   } catch (error) {
     console.error('Config fetch error:', error)
     // CRITICAL FIX: Return flat DEFAULTS so frontend never crashes
-    return NextResponse.json(Object.assign({}, DEFAULTS))
+    let safeDefaults = Object.assign({}, DEFAULTS)
+    for (let sk in safeDefaults) { if (isSecretKey(sk)) delete safeDefaults[sk] }
+    return NextResponse.json(safeDefaults, { headers: { 'Cache-Control': 'no-store' } })
   }
 }
 
 export async function PUT(request) {
   try {
-    var body = await request.json()
-    var keys = Object.keys(body)
+    // (2026-س) تعديل إعدادات الموقع للأدمن بس — كان أي حد يقدر يعمل PUT
+    let adminCfg = await requireAdmin(request)
+    if (adminCfg instanceof NextResponse) return adminCfg
 
-    for (var i = 0; i < keys.length; i++) {
-      var key = keys[i]
-      var value = body[key]
+    let body = await request.json()
+    // (2026-س) تحقق — قيم نصية بمقاس محدود ومفاتيح معروفة بس
+    let cfgSchema = z.record(z.string().max(120), z.string().max(40000))
+    let parsedCfg = cfgSchema.safeParse(body)
+    if (!parsedCfg.success) {
+      return NextResponse.json({ error: 'بيانات الإعدادات غير صحيحة' }, { status: 400 })
+    }
+    let keys = Object.keys(parsedCfg.data)
+    if (keys.length > 200) {
+      return NextResponse.json({ error: 'عدد المفاتيح كبير جدًا' }, { status: 400 })
+    }
+
+    for (let i = 0; i < keys.length; i++) {
+      let key = keys[i]
+      let value = parsedCfg.data[key]
       // Skip non-config keys that might come from error responses
       if (key === 'error' || key === 'defaults') continue
+      // مفاتيح النظام الداخلية بتتدار من السيرفر — مش من API
+      if (SYSTEM_KEYS.indexOf(String(key).toLowerCase()) !== -1) continue
       await safeWrite(function(k, v) {
         return function() {
           return db.siteConfig.upsert({
@@ -171,6 +211,7 @@ export async function PUT(request) {
       }(key, value))
     }
 
+    await audit({ actor: 'admin', actorId: adminCfg.session.sub, action: 'config_update', target: keys.slice(0, 10).join(','), ip: adminCfg.ip })
     return NextResponse.json({ message: 'Config updated' })
   } catch (error) {
     console.error('Config update error:', error)

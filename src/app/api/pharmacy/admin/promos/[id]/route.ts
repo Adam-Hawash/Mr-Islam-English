@@ -1,13 +1,13 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { db } from '@/lib/db'
-import { getAdminEmailFromRequest } from '@/lib/admin-auth'
+import { requireAdmin } from '@/lib/pharmacy/auth'
 
 export const dynamic = 'force-dynamic'
 
 type RouteCtx = { params: Promise<{ id: string }> }
 
 export async function PATCH(req: NextRequest, ctx: RouteCtx) {
-  const adminEmail = getAdminEmailFromRequest(req)
+  const adminEmail = await requireAdmin()
   if (!adminEmail) return NextResponse.json({ error: 'غير مصرح' }, { status: 401 })
   try {
     const { id } = await ctx.params
@@ -28,7 +28,7 @@ export async function PATCH(req: NextRequest, ctx: RouteCtx) {
     if (body.minTotal !== undefined) data.minTotal = Math.max(0, Number(body.minTotal) || 0)
     if (body.active !== undefined) data.active = Boolean(body.active)
 
-    const updated = await db.promoCode.update({ where: { id: Number(id) }, data })
+    const updated = await db.promoCode.update({ where: { id }, data })
     return NextResponse.json({ promo: updated })
   } catch (error) {
     console.error('PATCH /api/pharmacy/admin/promos/[id] failed:', error)
@@ -37,11 +37,11 @@ export async function PATCH(req: NextRequest, ctx: RouteCtx) {
 }
 
 export async function DELETE(req: NextRequest, ctx: RouteCtx) {
-  const adminEmail = getAdminEmailFromRequest(req)
+  const adminEmail = await requireAdmin()
   if (!adminEmail) return NextResponse.json({ error: 'غير مصرح' }, { status: 401 })
   try {
     const { id } = await ctx.params
-    await db.promoCode.delete({ where: { id: Number(id) } })
+    await db.promoCode.delete({ where: { id } })
     return NextResponse.json({ ok: true })
   } catch (error) {
     console.error('DELETE /api/pharmacy/admin/promos/[id] failed:', error)

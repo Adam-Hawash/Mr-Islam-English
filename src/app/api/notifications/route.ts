@@ -5,9 +5,11 @@
 //   POST { studentId, action: 'read-all' } → علّم الكل مقروء
 //   POST { studentId, id,  action: 'read' } → علّم واحد مقروء
 // أي فشل بيرجع 200 فاضي — الإشعارات مش سبب لكسر البورتال
+// (حماية) studentId لازم يطابق جلسة الطالب الموقّعة — والأدمن يشوف الكل
 // ============================================================
 import { NextRequest, NextResponse } from 'next/server'
 import { db } from '@/lib/db'
+import { readSession } from '@/lib/auth'
 
 async function ensureTable(): Promise<void> {
   try {
@@ -16,10 +18,23 @@ async function ensureTable(): Promise<void> {
   } catch (e) {}
 }
 
+/** الطالب يقرأ/يعدّل إشعاراته هو بس — الأدمن مسموح لأي studentId */
+function guardStudentAccess(request: NextRequest, studentId: string): NextResponse | null {
+  const session = readSession(request)
+  if (!session || session.scope !== 'full') {
+    return NextResponse.json({ error: 'مطلوب تسجيل الدخول' }, { status: 401, headers: { 'Cache-Control': 'no-store' } })
+  }
+  if (session.role === 'admin') return null
+  if (session.role === 'student' && session.sub === studentId) return null
+  return NextResponse.json({ error: 'غير مصرّح' }, { status: 403, headers: { 'Cache-Control': 'no-store' } })
+}
+
 export async function GET(request: NextRequest) {
   try {
     var studentId = new URL(request.url).searchParams.get('studentId') || ''
     if (!studentId) return NextResponse.json({ notifications: [], unreadCount: 0 })
+    var guard = guardStudentAccess(request, studentId)
+    if (guard) return guard
     await ensureTable()
     /* تنظيف هادئ: إشعارات أقدم من 60 يوم تشيل نفسها — الجدول ميبقاش ضخم */
     try { await db.$executeRawUnsafe("DELETE FROM Notification WHERE createdAt < datetime('now', '-60 days')") } catch (e) {}
@@ -36,7 +51,7 @@ export async function GET(request: NextRequest) {
         return { id: r.id, type: r.type, title: r.title, body: r.body, read: !!Number(r.read), createdAt: r.createdAt }
       }),
       unreadCount: unread && unread.length ? Number(unread[0].c) || 0 : 0,
-    })
+    }, { headers: { 'Cache-Control': 'no-store' } })
   } catch (e) {
     console.error('[notifications] GET error:', e)
     return NextResponse.json({ notifications: [], unreadCount: 0 })
@@ -50,13 +65,15 @@ export async function POST(request: NextRequest) {
     var studentId = String(body.studentId || '')
     var action = String(body.action || '')
     if (!studentId) return NextResponse.json({ ok: false })
+    var guard = guardStudentAccess(request, studentId)
+    if (guard) return guard
     await ensureTable()
     if (action === 'read-all') {
       await db.$executeRawUnsafe('UPDATE Notification SET read = 1, updatedAt = CURRENT_TIMESTAMP WHERE studentId = ?', studentId)
     } else if (action === 'read' && body.id) {
       await db.$executeRawUnsafe('UPDATE Notification SET read = 1, updatedAt = CURRENT_TIMESTAMP WHERE studentId = ? AND id = ?', studentId, String(body.id))
     }
-    return NextResponse.json({ ok: true })
+    return NextResponse.json({ ok: true }, { headers: { 'Cache-Control': 'no-store' } })
   } catch (e) {
     console.error('[notifications] POST error:', e)
     return NextResponse.json({ ok: false })

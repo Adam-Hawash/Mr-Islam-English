@@ -10,11 +10,15 @@
 
 import { NextRequest, NextResponse } from 'next/server'
 import { finishPendingForHomeworkResult, finishPendingForExamResult } from '@/lib/finish-pending'
+import { requireAdmin } from '@/lib/auth'
 
 export const runtime = 'nodejs'
 export const maxDuration = 300
 
 export async function POST(req: NextRequest) {
+  // استكمال التصحيح المعلق — للأدمن فقط (الطبيعي إنه بيتشغل خلفيًا من السيرفر)
+  const auth = await requireAdmin(req)
+  if (auth instanceof NextResponse) return auth
   try {
     var body: any = null
     try { body = await req.json() } catch (e) {}

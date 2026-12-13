@@ -2,6 +2,7 @@
 // ============================================================
 // (2026-و111) رسايل حل الشكاوى للجهاز — API
 //  GET  /api/device-messages?deviceId=... → رسايل الجهاز اللي لسه مقروءةش
+//         (kind بتتشال كمان: 'lock'/'unlock' لبوابة قفل الجهاز — 2026-س)
 //  POST /api/device-messages              → تعليم الرسايل كمقروءة
 //         { deviceId, ids: [...] } أو { deviceId } (الكل)
 // الأمان: الـ deviceId عشوائي محفوظ على جهاز الطالب — الرد بيرجع
@@ -24,7 +25,7 @@ export async function GET(request: Request) {
     var deviceId = cleanText(url.searchParams.get('deviceId'), 80)
     if (deviceId.length < 8) return NextResponse.json({ messages: [] })
     var rows = (await db.$queryRawUnsafe(
-      "SELECT id, title, body, createdAt FROM DeviceMessage WHERE deviceId = ? AND status = 'unread' ORDER BY createdAt DESC LIMIT 5",
+      "SELECT id, title, body, kind, createdAt FROM DeviceMessage WHERE deviceId = ? AND status = 'unread' ORDER BY createdAt DESC LIMIT 5",
       deviceId
     )) || []
     return NextResponse.json({ messages: rows })

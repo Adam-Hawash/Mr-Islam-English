@@ -3,6 +3,7 @@ import { db } from '@/lib/db'
 import { resolveQuestionsForStudent } from '@/lib/exam-models'
 import { normalizeCorrectKey } from '@/lib/correct-key'
 import { resolveParentStudent } from '@/lib/parent-students'
+import { readSession } from '@/lib/auth'
 
 /* (2026-و38) شفاء ذاتي لجدول Parent — نفس حماية مسارات التسجيل والدخول والنتايج */
 var parentDdlDone: Promise<void> | null = null
@@ -65,8 +66,13 @@ function mcqAnswerText(ans: any, opts: any[]): string {
 
 export async function GET(request: NextRequest) {
   try {
+    /* (حماية) جلسة ولي أمر موقّعة إجبارية — parentId من الكوكي مش من الكويري */
+    const sess = readSession(request)
+    if (!sess || sess.role !== 'parent' || sess.scope !== 'full') {
+      return NextResponse.json({ error: 'جلسة ولي الأمر منتهية — سجل دخول تاني' }, { status: 401 })
+    }
     var sp = new URL(request.url).searchParams
-    var parentId = sp.get('parentId') || ''
+    const parentId = sess.sub
     var type = String(sp.get('type') || '')
     var resultId = String(sp.get('resultId') || '')
     /* (2026-و79) ولي الأمر بعدة أبناء — الابن المطلوب من الـ query */
@@ -205,7 +211,7 @@ export async function GET(request: NextRequest) {
       score: result.score,
       maxScore: result.maxScore,
       questions: out,
-    })
+    }, { headers: { 'Cache-Control': 'no-store' } })
   } catch (err: any) {
     console.error('Parent answers error:', err)
     return NextResponse.json({ error: 'حدث خطأ مؤقت في السيرفر — جرب تاني بعد لحظات' }, { status: 500 })

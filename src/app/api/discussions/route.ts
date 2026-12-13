@@ -3,7 +3,11 @@ import { NextRequest, NextResponse } from 'next/server'
 import { db } from '@/lib/db'
 /* (و46) إشعار الطلاب — طلب المستر: «في المجتمع لو حد بعت رسالة يجي له إشعار» */
 import { notifyStudents } from '@/lib/notify'
+/* (حماية) جلسة موقّعة — الطالب يكتب باسمه هو، ورد المستر للأدمن بس */
+import { readSession, requireAdmin } from '@/lib/auth'
 
+// GET — الفيد العام للمجتمع (بدون تسجيل دخول) — الحقول اسم/صف/نص بس
+// (موديل Discussion مفيهوش تليفون ولا باسورد ولا بيانات جهاز)
 export async function GET(request: NextRequest) {
   try {
     const { searchParams } = new URL(request.url)
@@ -48,20 +52,55 @@ export async function GET(request: NextRequest) {
 
 export async function POST(request: NextRequest) {
   try {
-    const body = await request.json()
-    const { studentId, studentName, grade, content, isAdminReply } = body
+    /* (حماية) رسالة المجتمع لازم تيجي من جلسة موقّعة:
+       طالب → اسمه وصفه وid من الداتابيز (مش من البادي)
+       أدمن → رد المستر (isAdminReply) فقط */
+    const sess = readSession(request)
+    if (!sess || sess.scope !== 'full') {
+      return NextResponse.json({ error: 'مطلوب تسجيل الدخول' }, { status: 401, headers: { 'Cache-Control': 'no-store' } })
+    }
 
-    if (!grade || !content) {
+    const body = await request.json().catch(() => ({} as any))
+    const content = body.content
+    if (!content || !String(content).trim()) {
+      return NextResponse.json({ error: 'grade and content are required' }, { status: 400 })
+    }
+
+    let studentId = ''
+    let studentName = ''
+    let grade = ''
+    let isAdminReply = false
+
+    if (sess.role === 'student') {
+      var stu: any = null
+      try { stu = await db.student.findUnique({ where: { id: sess.sub }, select: { id: true, name: true, grade: true } }) } catch (eS) {}
+      if (!stu) {
+        return NextResponse.json({ error: 'مطلوب تسجيل الدخول' }, { status: 401, headers: { 'Cache-Control': 'no-store' } })
+      }
+      studentId = String(stu.id)
+      studentName = String(stu.name || '')
+      grade = String(stu.grade || body.grade || '')
+      isAdminReply = false // الطالب عمره ما يبعت رد باسم المستر
+    } else if (sess.role === 'admin') {
+      studentId = 'admin'
+      studentName = String(body.studentName || 'Mr.Wael Khodair')
+      grade = String(body.grade || '')
+      isAdminReply = true
+    } else {
+      return NextResponse.json({ error: 'غير مصرّح' }, { status: 403, headers: { 'Cache-Control': 'no-store' } })
+    }
+
+    if (!grade) {
       return NextResponse.json({ error: 'grade and content are required' }, { status: 400 })
     }
 
     const discussion = await db.discussion.create({
       data: {
-        studentId: studentId || 'admin',
-        studentName: studentName || 'Mr.Wael Khodair',
+        studentId,
+        studentName,
         grade,
         content,
-        isAdminReply: isAdminReply || false,
+        isAdminReply,
       },
     })
 
@@ -78,7 +117,7 @@ export async function POST(request: NextRequest) {
       } catch (nE) { /* صامت */ }
     }
 
-    return NextResponse.json({ message: 'Discussion created', discussion }, { status: 201 })
+    return NextResponse.json({ message: 'Discussion created', discussion }, { status: 201, headers: { 'Cache-Control': 'no-store' } })
   } catch (error) {
     console.error('Discussion create error:', error)
     return NextResponse.json({ error: 'Failed to create discussion' }, { status: 500 })
@@ -89,6 +128,9 @@ export async function POST(request: NextRequest) {
    حد باعت رسالة وحشة فانا ممكن اقدر امسحها، اقدر اعدل في الرسايل بتاعة
    الناس وامسحها من صفحة الادمن» */
 export async function PATCH(request: NextRequest) {
+  // تعديل رسالة أي حد — للمستر (أدمن) فقط
+  const auth = await requireAdmin(request)
+  if (auth instanceof NextResponse) return auth
   try {
     const body = await request.json()
     const { id, content } = body
@@ -109,6 +151,9 @@ export async function PATCH(request: NextRequest) {
 }
 
 export async function DELETE(request: NextRequest) {
+  // مسح رسالة من المجتمع — للمستر (أدمن) فقط
+  const auth = await requireAdmin(request)
+  if (auth instanceof NextResponse) return auth
   try {
     const { searchParams } = new URL(request.url)
     const id = searchParams.get('id')

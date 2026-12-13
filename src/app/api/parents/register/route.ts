@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { db, safeWrite } from '@/lib/db'
 import { ensureParentStudentTable, linkParentStudent } from '@/lib/parent-students'
+import { rateLimit, rateLimited, clientIp, hashPassword, verifyPassword } from '@/lib/auth'
 
 /* (2026-و38) شفاء ذاتي لجدول Parent — درس من الإنتاج: الجدول كان نازل
  * في SCHEMA_TABLES بس مش في CORE_TABLES فالترميم التلقائي اتخطاه
@@ -40,6 +41,11 @@ function ensureParentTable(): Promise<void> {
 
 export async function POST(request: NextRequest) {
   try {
+    /* (حماية) حد أقصى 10 محاولات تسجيل/دقيقة لكل IP */
+    const regIp = clientIp(request)
+    const rl = rateLimit('parent-reg:' + regIp, 10)
+    if (!rl.ok) return rateLimited(rl.retryAfter)
+
     var body: any = null
     try { body = await request.json() } catch (e) { body = null }
     if (!body || typeof body !== 'object') {
@@ -140,7 +146,8 @@ export async function POST(request: NextRequest) {
       for (var i = 0; i < cands.length; i++) {
         var c = cands[i]
         if (!nameHit(c)) continue
-        if (!password || normPwd(c.password) !== normPwd(password)) { nameHitButWrongPwd = true; continue }
+        /* (حماية) باسورد الطالب ممكن يكون متخزن نص صريح أو bcrypt — verifyPassword بيتعامل مع الاتنين */
+        if (!password || !verifyPassword(password, String(c.password || ''), true)) { nameHitButWrongPwd = true; continue }
         var cPar = normPhone(String(c.parentPhone || ''))
         if (!cPar) continue
         anyParentPhoneStored = true
@@ -215,7 +222,8 @@ export async function POST(request: NextRequest) {
       return storedName === typedName || (typedName.length >= 4 && storedName.indexOf(typedName) !== -1)
     }
     var pwdMatch = function (s: any): boolean {
-      return !!studentPassword && normPwd(s.password) === normPwd(studentPassword)
+      /* (حماية) باسورد الطالب نص صريح أو bcrypt — verifyPassword بيتعامل مع الاتنين */
+      return !!studentPassword && verifyPassword(studentPassword, String(s.password || ''), true)
     }
     var student = null as any
     var nameHitButWrongPwd = false
@@ -292,7 +300,8 @@ export async function POST(request: NextRequest) {
           data: {
             name: parentNameDefault,
             phone: parentPhoneNorm,
-            password: parentPassword,
+            /* (حماية) كلمة سر ولي الأمر تُخزَّن bcrypt — نص صريح ممنوع */
+            password: hashPassword(parentPassword, true),
             studentId: student.id,
           },
         })

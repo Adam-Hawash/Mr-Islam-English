@@ -18,9 +18,13 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { db } from '@/lib/db'
 import { ensureLedgerTable, syncLedger, newManualLedgerId } from '@/lib/points-ledger'
+import { requireAdmin, audit } from '@/lib/auth'
 
 // GET — نقاط كل الطلاب بالتفصيل (للوحة الأدمن)
-export async function GET() {
+export async function GET(request: NextRequest) {
+  // قائمة كل الطلاب بأرقامهم — للأدمن فقط
+  const auth = await requireAdmin(request)
+  if (auth instanceof NextResponse) return auth
   try {
     await syncLedger()
 
@@ -76,7 +80,7 @@ export async function GET() {
       }
     })
 
-    return NextResponse.json({ students: students })
+    return NextResponse.json({ students: students }, { headers: { 'Cache-Control': 'no-store' } })
   } catch (error) {
     console.error('Points GET error:', error)
     return NextResponse.json({ students: [] })
@@ -85,6 +89,9 @@ export async function GET() {
 
 // POST — زود/خصم نقاط لطالب معين
 export async function POST(req: NextRequest) {
+  // تعديل نقاط طالب — أمر أدمن مع تسجيل تدقيق
+  const auth = await requireAdmin(req)
+  if (auth instanceof NextResponse) return auth
   try {
     var body: any = null
     try { body = await req.json() } catch (e) {}
@@ -116,6 +123,15 @@ export async function POST(req: NextRequest) {
       resultId, studentId, delta, note || null
     )
 
+    await audit({
+      actor: 'admin',
+      actorId: auth.session.sub,
+      action: 'points_adjust',
+      target: studentId,
+      ip: auth.ip,
+      details: 'delta=' + delta + (note ? ' note=' + note.slice(0, 80) : ''),
+    })
+
     return NextResponse.json({ ok: true, resultId: resultId })
   } catch (error) {
     console.error('Points POST error:', error)
@@ -125,6 +141,9 @@ export async function POST(req: NextRequest) {
 
 // DELETE — تراجع عن تعديل يدوي (صفوف manual بس — النتايج الحقيقية محمية)
 export async function DELETE(req: NextRequest) {
+  // تراجع عن تعديل نقاط — أمر أدمن
+  const auth = await requireAdmin(req)
+  if (auth instanceof NextResponse) return auth
   try {
     var body: any = null
     try { body = await req.json() } catch (e) {}
@@ -136,6 +155,13 @@ export async function DELETE(req: NextRequest) {
     await db.$executeRawUnsafe(
       "DELETE FROM PointsLedger WHERE resultId = ? AND kind = 'manual'", resultId
     )
+    await audit({
+      actor: 'admin',
+      actorId: auth.session.sub,
+      action: 'points_adjust_rollback',
+      target: resultId,
+      ip: auth.ip,
+    })
     return NextResponse.json({ ok: true })
   } catch (error) {
     console.error('Points DELETE error:', error)

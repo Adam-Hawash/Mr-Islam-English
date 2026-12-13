@@ -7,67 +7,97 @@ datasource db {
   url      = env("DATABASE_URL")
 }
 
+// ============================================================
+// (2026-س) السكيما الكاملة — مسترجعة وموائمة مع إصلاح السكيما الذاتي
+// في src/lib/ensure-schema.ts ومع قاعدة البيانات المرفقة db/custom.db.
+// السكيما القديمة كانت مقصوصة (Announcement + Lesson بس) وده كان هيكسر
+// توليد Prisma Client لكل جداول الطلاب والفيديوهات والامتحانات.
+// ============================================================
+
+// إعلانات المنصة — بتظهر في صفحة الأخبار بالرئيسية
+model Announcement {
+  id        String   @id @default(cuid())
+  title     String
+  content   String   @default("")
+  grade     String   @default("")
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@map("Announcement")
+}
+
+// الدروس — دروس المنصة لكل الصفوف
+model Lesson {
+  id          String   @id @default(cuid())
+  title       String
+  grade       String
+  description String   @default("")
+  url         String?
+  order       Int      @default(0)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  @@map("Lesson")
+}
+
+// حسابات الأدمن — كلمة السر bcrypt (ممنوع نص صريح)
 model Admin {
-  id        String   @id @default(cuid())
-  email     String   @unique
-  password  String
-  name      String   @default("Admin")
-  createdAt DateTime @default(now())
-  updatedAt DateTime @updatedAt
+  id                String   @id @default(cuid())
+  email             String   @unique
+  password          String
+  name              String   @default("Admin")
+  mustResetPassword Boolean  @default(false)
+  createdAt         DateTime @default(now())
+  updatedAt         DateTime @updatedAt
+
+  @@map("Admin")
 }
 
+// الطلاب — كلمة السر bcrypt + ربط الجهاز الواحد
 model Student {
-  id           String            @id @default(cuid())
-  name         String
-  phone        String            @unique
-  password     String            @default("")
-  grade        String
-  status       String            @default("pending")
-  parentName   String            @default("")
-  parentPhone  String            @default("")
-  loginCount   Int               @default(0)
-  lastLogin    DateTime?
-  isPaidAccess Boolean           @default(false)
-  // ربط الجهاز: الطالب بيسجل دخول من جهازه بس — المستر يقدر يسمح بكل الأجهزة
-  // deviceId = هوية فريدة عشوائية (dev_) — عمود عادي بيتحدث (تشخيص/سجل)
-  // deviceFp = بصمة "ناتج الجهاز" (dv3_) احتياطي لو بيانات المتصفح اتمسحت
-  // creationDeviceId/creationDeviceFp = جهاز إنشاء الحساب — **ثابت لا يتغير أبدًا**
-  //   بيتكتبوا مرة واحدة وقت التسجيل فقط، والدخول بيتحقق ضدهم حصريًا.
-  //   ده اللي بيمنع أي إعادة ربط بالغلط على جهاز غريب.
-  deviceId          String  @default("")
-  deviceFp          String  @default("")
-  deviceTraits      String  @default("")
-  creationDeviceId  String  @default("")
-  creationDeviceFp  String  @default("")
-  deviceType        String  @default("")
-  allowAllDevices Boolean @default(false)
-  // (2026-و29) المجموعات — الطالب عضو في مجموعة واحدة (أو ولا حاجة لو فاضي)
-  groupId      String  @default("")
-  createdAt    DateTime          @default(now())
-  updatedAt    DateTime          @updatedAt
-  examResults  ExamResult[]
-  activities   StudentActivity[]
-  payments     Payment[]
+  id               String    @id @default(cuid())
+  name             String
+  phone            String    @unique
+  password         String    @default("")
+  grade            String
+  status           String    @default("pending")
+  parentName       String    @default("")
+  parentPhone      String    @default("")
+  loginCount       Int       @default(0)
+  lastLogin        DateTime?
+  isPaidAccess     Boolean   @default(false)
+  deviceId         String    @default("")
+  deviceFp         String    @default("")
+  deviceTraits     String    @default("")
+  creationDeviceId String    @default("")
+  creationDeviceFp String    @default("")
+  deviceType       String    @default("")
+  allowAllDevices  Boolean   @default(false)
+  groupId          String    @default("")
+  mustResetPassword Boolean  @default(false)
+  createdAt        DateTime  @default(now())
+  updatedAt        DateTime  @updatedAt
+
+  activities StudentActivity[]
+
+  @@map("Student")
 }
 
-// (2026-و37) حساب ولي أمر — مربوط بحساب ابنه بـ studentId.
-// التسجيل بيتحقق من: اسم الطالب + تليفونه + باسورده + رقم ولي الأمر المسجل على حسابه.
-// ولي الأمر بيدخل برقمه الشخصي وباسورده هو — ويشوف متابعة نتايج ابنه.
+// حسابات أولياء الأمور
 model Parent {
-  id        String   @id @default(cuid())
-  name      String   @default("")
-  phone     String   @unique
-  password  String   @default("")
-  studentId String
-  createdAt DateTime @default(now())
-  updatedAt DateTime @updatedAt
+  id                String   @id @default(cuid())
+  name              String   @default("")
+  phone             String   @unique
+  password          String   @default("")
+  studentId         String
+  mustResetPassword Boolean  @default(false)
+  createdAt         DateTime @default(now())
+  updatedAt         DateTime @updatedAt
 
-  @@index([studentId])
+  @@map("Parent")
 }
 
-/* (2026-و80) ولي الأمر بعدة أبناء — كل الأبناء المدموجين في حساب واحد.
- * Parent.studentId القديم بيفضل شغال (الابن الأول/الأساسي) وParentStudent
- * بيربط الأبناء الإضافيين بنفس حساب ولي الأمر. */
+// ربط ولي الأمر بأكثر من ابن
 model ParentStudent {
   id        String   @id @default(cuid())
   parentId  String
@@ -76,160 +106,159 @@ model ParentStudent {
   updatedAt DateTime @updatedAt
 
   @@unique([parentId, studentId])
-  @@index([parentId])
-  @@index([studentId])
+  @@map("ParentStudent")
 }
 
+// إشعارات أولياء الأمور (جدول snake_case — قراءة/كتابة raw SQL غالبًا)
+model ParentNotification {
+  id         Int      @id @default(autoincrement())
+  parent_id  String   @default("")
+  student_name String @default("")
+  message    String
+  is_read    Boolean  @default(false)
+  created_at DateTime @default(now())
+
+  @@map("parent_notifications")
+}
+
+// اشتراكات Web Push لولي الأمر
+model ParentPushSubscription {
+  id        String   @id @default(cuid())
+  parentId  String   @default("")
+  endpoint  String   @unique
+  p256dh    String   @default("")
+  auth      String   @default("")
+  userAgent String   @default("")
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@map("ParentPushSubscription")
+}
+
+// نشاط الطالب
 model StudentActivity {
   id        String   @id @default(cuid())
   studentId String
   action    String
   details   String   @default("")
   createdAt DateTime @default(now())
-  student   Student  @relation(fields: [studentId], references: [id], onDelete: Cascade)
+
+  student Student? @relation(fields: [studentId], references: [id], onDelete: Cascade)
+
+  @@index([studentId, action])
+  @@map("StudentActivity")
+}
+
+// الفيديوهات — الأعمدة مطابقة لقاعدة الإنتاج (groupKey/orderIndex/sortIndex…)
+model Video {
+  id            String    @id @default(cuid())
+  title         String
+  url           String    @default("")
+  filePath      String    @default("")
+  fileType      String    @default("")
+  thumbnail     String    @default("")
+  grade         String
+  price         Float     @default(0)
+  groupKey      String    @default("")
+  orderIndex    Int       @default(0)
+  durationSec   Int       @default(0)
+  sortIndex     Int       @default(0)
+  note          String    @default("")
+  noteUpdatedAt DateTime?
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
+
+  @@map("Video")
+}
+
+// واجبات — مطابقة لقاعدة الإنتاج
+model Homework {
+  id              String    @id @default(cuid())
+  title           String
+  content         String    @default("")
+  filePath        String    @default("")
+  fileType        String    @default("")
+  thumbnail       String    @default("")
+  answerKeyPath   String    @default("")
+  answerKeyType   String    @default("")
+  grade           String
+  questions       String    @default("")
+  scheduledAt     DateTime?
+  targetStudentIds String   @default("[]")
+  targetGroupIds  String    @default("[]")
+  createdAt       DateTime  @default(now())
+  updatedAt       DateTime  @updatedAt
+
+  @@map("Homework")
+}
+
+// تسليمات الواجب — مطابقة لقاعدة الإنتاج
+model HomeworkResult {
+  id             String   @id @default(cuid())
+  homeworkId     String
+  studentId      String
+  score          Float    @default(0)
+  maxScore       Float    @default(100)
+  answers        String   @default("")
+  submittedAt    DateTime @default(now())
+  writingResults String   @default("")
+  gradeOverrides String   @default("")
 
   @@index([studentId])
-  @@index([studentId, action, createdAt])
-  @@index([createdAt])
+  @@index([homeworkId])
+  @@map("HomeworkResult")
 }
 
-model Video {
-  id          String   @id @default(cuid())
-  title       String
-  url         String   @default("")
-  filePath    String   @default("")
-  fileType    String   @default("")
-  thumbnail   String   @default("")
-  grade       String
-  price       Float    @default(0)
-  /* (2026-و106) الدرس فيه أكتر من فيديو — نفس نمط Zicola (و104):
-     groupKey متطابق = أجزاء نفس الدرس، orderIndex = ترتيب الجزء داخل الدرس.
-     فاضي "" = فيديو مستقل عادي (السلوك القديم زي ما هو). */
-  groupKey    String   @default("")
-  orderIndex  Int      @default(0)
-  /* (2026-د) مدة الفيديو بالثواني — بتمتلئ أول ما الفيديو يتفتح (تقرير
-     المشغل) أو من سجلات المشاهدة — عشان بادج ⏱ على كروت الفيديوهات.
-     0 = لسه معناش المدة. */
-  durationSec Int      @default(0)
-  /* (2026-ص) ترتيب الدرس يدوي — المستر يرتب الدروس ب▲▼ من لوحة التحكم.
-     كل أجزاء الدرس المتعدد بيأخدوا نفس الرقم. 0 = مفيش ترتيب يدوي
-     (السلوك القديم: الأحدث أولًا). */
-  sortIndex   Int      @default(0)
-  /* (2026-ص2) ملاحظة المستر على الدرس — بتظهر للطالب أول ما يفتح الدرس
-     بمودال «ملاحظة خد بالك» وزرار تمام أزرق. فاضي = مفيش ملاحظة.
-     noteUpdatedAt = بصمة آخر تعديل (عشان الطالب يشوف الملاحظة تاني لو اتعدلت) */
-  note        String   @default("")
-  noteUpdatedAt DateTime?
-  createdAt   DateTime @default(now())
-  updatedAt   DateTime @updatedAt
-}
-
-model Homework {
-  id            String   @id @default(cuid())
-  title         String
-  content       String   @default("")
-  filePath      String   @default("")
-  fileType      String   @default("")
-  thumbnail     String   @default("")
-  answerKeyPath String   @default("")
-  answerKeyType String   @default("")
-  grade         String
-  questions     String           @default("")
-  // (25-ب1) جدولة الظهور: قبل الموعد الطالب مش شايف الواجب خالص —
-  // والأدمن شايفه ببادج «مجدول». null = يظهر فورًا.
-  scheduledAt   DateTime?
-  // (2026-و26) استهداف الطلاب — نفس نمط الفيديوهات (VideoSchedule):
-  // JSON array بids طلاب محددين — فاضي "[]" = الكل يشوفه
-  targetStudentIds String      @default("")
-  // (2026-و29) استهداف المجموعات — زي الامتحانات بالظبط
-  targetGroupIds  String      @default("")
-  createdAt     DateTime         @default(now())
-  updatedAt     DateTime         @updatedAt
-  results       HomeworkResult[]
-}
-
-model HomeworkResult {
-  id          String   @id @default(cuid())
-  homeworkId  String
-  studentId   String
-  score       Float    @default(0)
-  maxScore    Float    @default(100)
-  answers     String   @default("")
-  submittedAt DateTime @default(now())
-  homework    Homework @relation(fields: [homeworkId], references: [id], onDelete: Cascade)
-
-  @@unique([studentId, homeworkId])
-}
-
+// امتحانات — الأعمدة مطابقة لقاعدة الإنتاج
 model Exam {
-  id            String       @id @default(cuid())
-  title         String
-  content       String       @default("")
-  filePath      String       @default("")
-  fileType      String       @default("")
-  thumbnail     String       @default("")
-  answerKeyPath String       @default("")
-  answerKeyType String       @default("")
-  grade         String
-  questions     String       @default("")
-  // نماذج الامتحان العشوائية (طلب المستر): استخراج أكتر من ملف لنفس الامتحان
-  // كل نموذج مفصول لوحده والطالب بيشوف نموذج واحد بس عشوائي ثابت لحسابه:
-  // [{"name":"النموذج أ","filePath":"..","fileType":"..","questions":[..]}, ..]
-  models        String       @default("")
-  // طريقة توزيع النماذج (طلب المستر 2026-و: "ممكن أحط عشوائي ممكن أحط نموذج واحد بس")
-  // random = عشوائي ثابت لكل طالب | fixed = نموذج واحد ثابت للكل (fixedModel = اسمه)
-  modelMode     String       @default("random")
-  fixedModel    String       @default("")
-  passScore     Float        @default(50)
-  // (25-ب1) طلبات المستر: (1) حرية إظهار/إخفاء الإجابات بعد التسليم —
-  // false (افتراضي) = «انتظر النتيجة من المستر» بدون أي تفاصيل،
-  // true = الطالب يشوف نتيجة الاختياري والأخطاء فور التسليم.
-  showResult    Boolean      @default(false)
-  // (2) مؤقت اختياري بالدقائق — 0 = بلا وقت (الواجهة/العدّاد عند الطالب)
-  timeLimitMin  Int          @default(0)
-  // (3) جدولة الظهور: قبل الموعد الطالب مش شايف الامتحان خالص —
-  // والأدمن شايفه ببادج «مجدول». null = يظهر فورًا.
-  scheduledAt   DateTime?
-  // (2026-و115) نهاية مدة الامتحان — طلب المستر: بعد المدة دي الامتحان يتقفل
-  // للطلاب وبيبان لهم «مدة الامتحان خلصت» ليومين وبعدها يختفي تلقائيًا من المنصة
-  endsAt        DateTime?
-  // (2026-و26) استهداف الطلاب — نفس نمط الفيديوهات (VideoSchedule):
-  // JSON array بids طلاب محددين — فاضي "[]" = الكل يشوفه
-  targetStudentIds String      @default("")
-  // (2026-و29) استهداف المجموعات — نفس نمط الاستهداف بالطلاب بالظبط:
-  // JSON array بids المجموعات (StudentGroup) — الامتحان يظهر لأعضاء المجموعة
-  // (مع scheduledAt: مخفي تمامًا قبل الموعد — من غير عداد)
-  targetGroupIds  String      @default("")
-  createdAt     DateTime     @default(now())
-  updatedAt     DateTime     @updatedAt
-  results       ExamResult[]
+  id              String    @id @default(cuid())
+  title           String
+  content         String    @default("")
+  filePath        String    @default("")
+  fileType        String    @default("")
+  thumbnail       String    @default("")
+  answerKeyPath   String    @default("")
+  answerKeyType   String    @default("")
+  grade           String
+  questions       String    @default("")
+  models          String    @default("")
+  modelMode       String    @default("")
+  fixedModel      String    @default("")
+  passScore       Float     @default(50)
+  showResult      Boolean   @default(true)
+  timeLimitMin    Int       @default(0)
+  scheduledAt     DateTime?
+  targetStudentIds String   @default("[]")
+  targetGroupIds  String    @default("[]")
+  endsAt          DateTime?
+  createdAt       DateTime  @default(now())
+  updatedAt       DateTime  @updatedAt
+
+  @@map("Exam")
 }
 
+// نتايج الامتحان — مطابقة لقاعدة الإنتاج
 model ExamResult {
-  id          String   @id @default(cuid())
-  examId      String
-  studentId   String
-  score       Float    @default(0)
-  maxScore    Float    @default(100)
-  submittedAt DateTime @default(now())
-  student     Student  @relation(fields: [studentId], references: [id], onDelete: Cascade)
-  exam        Exam     @relation(fields: [examId], references: [id], onDelete: Cascade)
+  id             String   @id @default(cuid())
+  examId         String
+  studentId      String
+  score          Float    @default(0)
+  maxScore       Float    @default(100)
+  submittedAt    DateTime @default(now())
+  answers        String   @default("")
+  writingGrades  String   @default("")
+  writingResults String   @default("")
+  gradeOverrides String   @default("")
+  cheatStrikes   Int      @default(0)
+  autoSubmitted  Boolean  @default(false)
+  penaltyPoints  Float    @default(0)
 
   @@index([studentId])
   @@index([examId])
+  @@map("ExamResult")
 }
 
-model Announcement {
-  id        String   @id @default(cuid())
-  body      String   @default("")
-  title     String
-  content   String   @default("")
-  grade     String   @default("")
-  createdAt DateTime @default(now())
-  important Boolean @default(false)
-  updatedAt DateTime @updatedAt
-}
-
+// المناقشات
 model Discussion {
   id           String   @id @default(cuid())
   studentId    String
@@ -240,15 +269,21 @@ model Discussion {
   likes        Int      @default(0)
   createdAt    DateTime @default(now())
   updatedAt    DateTime @updatedAt
+
+  @@map("Discussion")
 }
 
+// إعدادات المنصة (SiteConfig) — المفاتيح السرية ممنوع تخرج في API عام
 model SiteConfig {
   id        String   @id @default(cuid())
   key       String   @unique
   value     String   @default("")
-  updatedAt DateTime @updatedAt
+  updatedAt DateTime @default(now())
+
+  @@map("SiteConfig")
 }
 
+// الوسائط المرفوعة
 model Media {
   id        String   @id @default(cuid())
   filename  String
@@ -259,8 +294,11 @@ model Media {
   category  String   @default("general")
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
+
+  @@map("Media")
 }
 
+// تقدم مشاهدة الفيديو
 model VideoProgress {
   id             String   @id @default(cuid())
   studentId      String
@@ -272,22 +310,25 @@ model VideoProgress {
   updatedAt      DateTime @updatedAt
 
   @@unique([studentId, videoId])
+  @@map("VideoProgress")
 }
 
+// معرض الصور
 model GalleryImage {
   id        String   @id @default(cuid())
   title     String   @default("")
   filePath  String   @default("")
   type      String   @default("image")
   videoUrl  String   @default("")
-  // (2026-و45) صورة مصغرة لعناصر الفيديو — افتراضيًا بيتجيب أوتوماتيك من
-  // رابط اليوتيوب، والأدمن يقدر يعدّلها برابط صورة من عنده
   thumbnail String   @default("")
   sortOrder Int      @default(0)
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
+
+  @@map("GalleryImage")
 }
 
+// المدفوعات
 model Payment {
   id           String    @id @default(cuid())
   studentId    String
@@ -306,9 +347,12 @@ model Payment {
   reviewedBy   String    @default("")
   createdAt    DateTime  @default(now())
   updatedAt    DateTime  @updatedAt
-  student      Student   @relation(fields: [studentId], references: [id], onDelete: Cascade)
+
+  @@index([studentId])
+  @@map("Payment")
 }
 
+// صلاحيات الفيديو المدفوعة
 model VideoAccess {
   id        String   @id @default(cuid())
   videoId   String
@@ -318,89 +362,46 @@ model VideoAccess {
   updatedAt DateTime @updatedAt
 
   @@unique([videoId, studentId])
+  @@map("VideoAccess")
 }
 
-// ============================================================
-// PlayTicket — تذكرة تشغيل فيديو تُستخدم مرة واحدة ولمدة قصيرة
-// الهدف: معرف اليوتيوب أو مسار الملف لا يُرسل للطالب إطلاقاً —
-// الطالب ياخد ticket عشوائي opaque، ومشغل الصفحة (api/player/[ticket])
-// هو الوحيد اللي بيفتح الفيديو الحقيقي من على السيرفر.
-// ============================================================
+// تذاكر التشغيل — استخدام واحد وصلاحية قصيرة
 model PlayTicket {
-  id        String   @id
+  id        String   @id @default(cuid())
   videoId   String
   studentId String   @default("")
   createdAt DateTime @default(now())
   expiresAt DateTime
   consumed  Boolean  @default(false)
 
-  @@index([expiresAt])
+  @@map("PlayTicket")
 }
 
-// ============================================================
-// Complaint — صفحة الشكاوي: الطالب يكتب مشكلته (الاسم والتليفون
-// بيتسجلوا تلقائي من حسابه) والشكوى تظهر للأدمن بس.
-// source = "student" (الطالب كتبها بنفسه) أو "ai" (المساعد الذكي
-// فهم إن الطالب بيشتكي من مشكلة وسجلها تلقائي).
-// ============================================================
+// الشكاوى
 model Complaint {
-  id          String    @id @default(cuid())
-  studentId   String    @default("")
-  studentName String    @default("")
-  phone       String    @default("")
-  grade       String    @default("")
-  message     String
-  summary     String    @default("")
-  source      String    @default("student")
-  status      String    @default("new")
-  reply       String    @default("")
-  reviewedAt  DateTime?
-  createdAt   DateTime  @default(now())
-  updatedAt   DateTime  @default(now())
+  id         String    @id @default(cuid())
+  studentId  String    @default("")
+  studentName String   @default("")
+  phone      String    @default("")
+  grade      String    @default("")
+  message    String
+  summary    String    @default("")
+  source     String    @default("student")
+  status     String    @default("new")
+  reply      String    @default("")
+  reviewedAt DateTime?
+  deviceId   String    @default("")
+  createdAt  DateTime  @default(now())
+  updatedAt  DateTime  @updatedAt
 
-  @@index([status])
-  @@index([studentId])
+  @@map("Complaint")
 }
 
-// ============================================================
-// (2026-و29) نظام المجموعات — طلب المستر الحرفي:
-//   «عاوزين نقسم الطلاب لمجموعتين... مجموعة التلات أو مجموعة الأحد...
-//    الفيديو يظهر لمجموعة والتانية ما يظهرلهاش غير في ميعادها»
-// ============================================================
-model StudentGroup {
-  id        String   @id @default(cuid())
-  name      String
-  createdAt DateTime @default(now())
-
-  @@index([name])
-}
-
-// جدولة الفيديوهات للمجموعات — سطر لكل (فيديو × مجموعة):
-//   unlockAt = null  → المجموعة تشوف الفيديو فورًا
-//   unlockAt مستقبلي → الفيديو **مخفي تمامًا** عن المجموعة قبل الموعد
-//                       (من غير عداد — طلب المستر صريح) وبيظهر عند موعدها
-model VideoGroupSchedule {
-  id        String    @id @default(cuid())
-  videoId   String
-  groupId   String
-  unlockAt  DateTime?
-  createdAt DateTime  @default(now())
-
-  @@index([videoId])
-  @@index([groupId])
-}
-
-// ============================================================
-// (2026-و44) الإشعارات — طلب المستر: «أي حاجة يتضاف تظهر له إشعار للطالب»:
-//   • الأدمن رد على شكوى → الطالب ياخد إشعار «شكواك اتحلت/اترد عليها»
-//   • كتاب/ملزمة جديدة → إشعار للطلاب (حسب الصف)
-//   • امتحان/واجب/إعلان جديد → إشعار للطلاب المستهدفين
-// read=true يعني الطالب شافه — العداد بيبقى unreadCount بس
-// ============================================================
+// إشعارات الطلاب
 model Notification {
   id        String   @id @default(cuid())
   studentId String
-  type      String   @default("general") // complaint_reply | book | exam | homework | announcement | general
+  type      String   @default("general")
   title     String
   body      String   @default("")
   read      Boolean  @default(false)
@@ -408,112 +409,114 @@ model Notification {
   updatedAt DateTime @updatedAt
 
   @@index([studentId, read])
-  @@index([createdAt])
+  @@map("Notification")
 }
 
-// ============================================================
-// (2026-و40) الكتب والملازم — مكتبة PDF للطالب:
-//   الأدمن يرفع كتاب/ملزمة PDF (chunkedUpload → Media → /api/files/<id>)
-//   والطالب يفتحه أو يحمله من تاب «الكتب والملازم» في البورتال.
-//   filePath بتخزن مسار /api/files/<mediaId> زي باقي الجداول.
-// ============================================================
+// الكتب والملازم
 model Book {
   id          String   @id @default(cuid())
   title       String
   description String   @default("")
   filePath    String   @default("")
   fileName    String   @default("")
-  /* (و43) لينك خارجي للكتب الكبيرة (200MB+) — مش بتتخزن في قاعدة البيانات
-     خالص: filePath يفضل فاضي وsourceUrl يحفظ اللينك (Google Drive direct
-     download أو أي http/https) والطالب يفتح/يحمّل منه مباشرة */
   sourceUrl   String   @default("")
   fileType    String   @default("application/pdf")
   sizeBytes   Int      @default(0)
   grade       String   @default("")
-  /* (2026-و79) الكتاب ده هيستخدم في إيه؟ — طلب المستر الحرفي:
-     «أقدر أحدد إن هل ده هيبقى واجب ولا أسئلة ولا الاثنين» */
-  usage       String   @default("both")
-  /* (2026-و110) الأسئلة المستخرجة من الكتاب — طلب المستر: «أشوف الكتاب
-     والأسئلة اللي جواه» — سناب شوت لكل استخراج من الكتاب ده */
-  questionsJson String @default("")
+  usage       String   @default("")
   createdAt   DateTime @default(now())
   updatedAt   DateTime @updatedAt
+
+  @@map("Book")
 }
 
-// ============================================================
-// (2026-و110) استخدام المساعد الذكي أثناء الحل — طلب المستر:
-//   «لو حد وهو بيحل الواجب أو امتحان استخدم المساعد الذكي يقول له
-//   ما تستخدمش المساعد الذكي هتتحسب وتنقص 5 درجات — 3 محاولات:
-//   أول محاولة عادي، تاني محاولة 5 درجات، تالت محاولة 5 درجات وآخر
-//   محاولة بيسلّم» — كل استخدام بيتسجل هنا والخصم بيتحسب في التسليم
-// ============================================================
-model AssistantUse {
-  id        String   @id @default(cuid())
-  studentId String
-  kind      String   @default("")
-  refId     String   @default("")
-  page      String   @default("")
-  createdAt DateTime @default(now())
+// مجموعات الطلاب
+model StudentGroup {
+  id          String   @id @default(cuid())
+  name        String
+  meetingTime String   @default("")
+  createdAt   DateTime @default(now())
 
-  @@index([studentId, refId])
+  @@map("StudentGroup")
 }
 
-// ============================================================
-// (2026-و66) ساحة التحدي — طلب المستر: تحديات تفاعلية بين الطلاب
-//   • BattleRoom: غرفة تحدي جروبات بكود مشترك (3-4 طلاب وقت واحد)
-//     status: lobby (انتظار) | live (شغال) | ended (خلص)
-//     questions: JSON — BattleQuestion[] من lib/question-gen
-//     currentIndex/questionStartAt: السؤال الحالي وميعاد بدايته (epoch ms)
-//   • BattlePlayer: لاعب في الغرفة — token سري للتحكم (الهوست بس يبدأ)
-//     answers: JSON — { [رقم السؤال]: { choice, correct, gained, ms } }
-// ============================================================
+// مواعيد فتح الفيديوهات للمجموعات
+model VideoGroupSchedule {
+  id        String    @id @default(cuid())
+  videoId   String
+  groupId   String
+  unlockAt  DateTime?
+  createdAt DateTime  @default(now())
+
+  @@map("VideoGroupSchedule")
+}
+
+// ساحة التحدي — الغرف
 model BattleRoom {
-  id              String   @id @default(cuid())
-  code            String   @unique
-  title           String   @default("")
-  hostPlayerId    String   @default("")
-  status          String   @default("lobby")
-  questions       String   @default("[]")
-  currentIndex    Int      @default(0)
-  questionStartAt String   @default("0") // epoch ms كنص — INT مش لاقي 13 رقم
-  createdAt       DateTime @default(now())
-  updatedAt       DateTime @updatedAt
+  id               String   @id @default(cuid())
+  code             String   @unique
+  title            String   @default("")
+  hostPlayerId     String   @default("")
+  status           String   @default("lobby")
+  questions        String   @default("[]")
+  currentIndex     Int      @default(0)
+  questionStartAt  String   @default("0")
+  startedAt        String   @default("")
+  mode             String   @default("general")
+  difficulty       String   @default("mixed")
+  cardSeconds      Int      @default(15)
+  timed            Boolean  @default(true)
+  qSeconds         Int      @default(25)
+  createdAt        DateTime @default(now())
+  updatedAt        DateTime @updatedAt
 
-  @@index([code])
+  @@map("BattleRoom")
 }
 
+// ساحة التحدي — اللاعبين
 model BattlePlayer {
-  id        String   @id @default(cuid())
-  roomId    String
-  name      String
-  token     String   @default("")
-  isHost    Boolean  @default(false)
-  score     Int      @default(0)
-  streak    Int      @default(0)
-  answers   String   @default("{}")
-  lastSeen  String   @default("0") // epoch ms كنص
-  createdAt DateTime @default(now())
-  updatedAt DateTime @updatedAt
+  id         String   @id @default(cuid())
+  roomId     String
+  name       String
+  token      String   @default("")
+  isHost     Boolean  @default(false)
+  score      Int      @default(0)
+  streak     Int      @default(0)
+  answers    String   @default("{}")
+  lastSeen   String   @default("0")
+  studentId  String   @default("")
+  qIndex     Int      @default(0)
+  qStartAt   String   @default("")
+  finishedAt String   @default("")
+  finished   Boolean  @default(false)
+  status     String   @default("active")
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
 
   @@index([roomId])
+  @@map("BattlePlayer")
 }
 
-// تحدي المستر — سؤال صعب أسبوعي/مخصص الطلاب يتسابقوا فيه
-// والمستر نفسه ينزل يلعب معاهم (isTeacher في ChallengeEntry)
+// تحدي المستر
 model TeacherChallenge {
-  id           String    @id @default(cuid())
-  title        String
-  question     String
-  options      String    @default("[]")
-  correctIndex Int       @default(0)
-  points       Int       @default(30)
-  durationMin  Int       @default(0) // 0 = مفتوح لحد ما المستر يقفله
-  active       Boolean   @default(true)
-  closesAt     DateTime?
-  createdAt    DateTime  @default(now())
-  updatedAt    DateTime  @updatedAt
+  id          String    @id @default(cuid())
+  title       String
+  question    String
+  options     String    @default("[]")
+  correctIndex Int      @default(0)
+  points      Int       @default(30)
+  durationMin Int       @default(0)
+  active      Boolean   @default(true)
+  closesAt    DateTime?
+  videoUrl    String    @default("")
+  videoType   String    @default("youtube")
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+
+  @@map("TeacherChallenge")
 }
 
+// مشاركات تحدي المستر
 model ChallengeEntry {
   id          String   @id @default(cuid())
   challengeId String
@@ -525,10 +528,10 @@ model ChallengeEntry {
   timeMs      Int      @default(0)
   createdAt   DateTime @default(now())
 
-  @@index([challengeId])
+  @@map("ChallengeEntry")
 }
 
-// نتايج تحدي الفلاش كاردز السريعة — لوحة شرف مستقلة
+// كروت الفلاش — درجات
 model FlashcardScore {
   id           String   @id @default(cuid())
   studentId    String   @default("")
@@ -538,185 +541,534 @@ model FlashcardScore {
   totalCards   Int      @default(10)
   createdAt    DateTime @default(now())
 
-  @@index([score])
+  @@map("FlashcardScore")
 }
 
-// ============================================================
-// (2026-و66) الخرائط الذهنية التفاعلية (NotebookLM style)
-//   الأدمن يلصق لينك يوتيوب أو يرفع ملف → AI يستخرج المفاهيم
-//   والقوانين → خريطة ذهنية JSON الطالب يشوفها تفاعلية
-// ============================================================
+// كروت الفلاش بتاعة المستر
+model FlashcardCard {
+  id        String   @id @default(cuid())
+  fileName  String   @default("")
+  front     String
+  back      String
+  active    Boolean  @default(true)
+  createdAt DateTime @default(now())
+
+  @@map("FlashcardCard")
+}
+
+// بنك أسئلة التحدي
+model ChallengeBankQuestion {
+  id          String   @id @default(cuid())
+  fileName    String   @default("")
+  question    String
+  options     String   @default("[]")
+  correctIndex Int     @default(0)
+  points      Int      @default(10)
+  active      Boolean  @default(true)
+  createdAt   DateTime @default(now())
+
+  @@map("ChallengeBankQuestion")
+}
+
+// محاولات التحدي
+model ChallengeAttempt {
+  id           String   @id @default(cuid())
+  studentId    String   @default("")
+  name         String
+  score        Int      @default(0)
+  correctCount Int      @default(0)
+  totalQuestions Int    @default(10)
+  timeMs       Int      @default(0)
+  createdAt    DateTime @default(now())
+
+  @@map("ChallengeAttempt")
+}
+
+// الخرائط الذهنية
 model MindMap {
   id         String   @id @default(cuid())
   videoId    String   @default("")
   title      String
-  sourceType String   @default("youtube") // youtube | text | file
+  sourceType String   @default("youtube")
   sourceUrl  String   @default("")
   sourceName String   @default("")
-  data       String   @default("{}") // MindMapData JSON من lib/question-gen
+  data       String   @default("{}")
   createdAt  DateTime @default(now())
   updatedAt  DateTime @updatedAt
 
-  @@index([videoId])
+  @@map("MindMap")
 }
 
-// ============================================================
-// (2026-و87) إشعارات أولياء الأمور — طلب المستر: لما الطالب يسلّم
-// امتحان أو واجب → إشعار لولي الأمر (اسم الطالب + العنوان + الدرجة)
-// parent_id = رقم موبايل ولي الأمر مطبّع (010xxxxxxxx) أو id حسابه
-// is_read: 0 غير مقروء | 1 مقروء — القوالب في src/lib/parent-notify.ts
-// (في الإنتاج الجدول بيتعمل تلقائيًا من ensureParentNotificationsTable)
-// ============================================================
-model ParentNotification {
-  id          Int      @id @default(autoincrement())
-  parentId    String   @default("") @map("parent_id")
-  studentName String   @default("") @map("student_name")
-  message     String
-  isRead      Int      @default(0) @map("is_read")
-  createdAt   DateTime @default(now()) @map("created_at")
+// التحدي القديم
+model Challenge {
+  id          String   @id @default(cuid())
+  title       String
+  description String   @default("")
+  videoUrl    String   @default("")
+  videoType   String   @default("youtube")
+  active      Boolean  @default(true)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
 
-  @@index([parentId, isRead])
-  @@index([createdAt])
-  @@map("parent_notifications")
+  @@map("Challenge")
 }
 
-// ============================================================
-// (2026-و89) اشتراكات Web Push لولي الأمر — طلب المستر: «الإشعار
-//   اللي هيجي لولي الأمر بره مش هيجي على الواتساب — إشعار براوزر
-//   حقيقي يظهر على شاشة الموبايل».
-//   كل صف = جهاز واحد اشترك لولي أمر:
-//     parentId  = رقم موبايل ولي الأمر مطبّع (نفس parent_id في parent_notifications)
-//     endpoint  = عنوان خدمة الـ push عند البراوزر (unique — إعادة الاشتراك بتتحدّث مش تتضاعف)
-//     p256dh/auth = مفاتيح تشفير الحمولة (Web Push protocol)
-//   الإرسال من lib/push.ts — الاشتراك من بوب-أب «تفعيل الإشعارات» في بورتال ولي الأمر
-// ============================================================
-model ParentPushSubscription {
+model ChallengeSolution {
+  id          String   @id @default(cuid())
+  challengeId String
+  studentName String
+  phone       String   @default("")
+  content     String
+  createdAt   DateTime @default(now())
+
+  @@map("ChallengeSolution")
+}
+
+// رسايل الجهاز — حل الشكاوى + (2026-س) قفل/فتح الجهاز من لوحة الأدمن
+model DeviceMessage {
   id        String   @id @default(cuid())
-  parentId  String   @default("")
-  endpoint  String   @unique
-  p256dh    String   @default("")
-  auth      String   @default("")
-  userAgent String   @default("")
+  deviceId  String   @default("")
+  title     String   @default("")
+  body      String   @default("")
+  phone     String   @default("")
+  kind      String   @default("info")
+  status    String   @default("unread")
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
-  @@index([parentId])
+  @@index([deviceId, status])
+  @@map("DeviceMessage")
 }
 
-// ============================================================
-// (2026-و108) أجزاء الرفع المجزأ — /api/upload/chunk
-//   كل جزء يتخزن هنا لحد ما كل الأجزاء توصل، ساعتها بتتجمّع في صف
-//   Media واحد وبتتمسح من هنا. التخزين في قاعدة البيانات (مش الذاكرة)
-//   عشان التجميع يشتغل صح حتى لو الأجزاء وصلت لسيرفرات مختلفة.
-// ============================================================
+// دفتر النقاط
+model PointsLedger {
+  resultId  String   @id
+  studentId String
+  kind      String
+  points    Float    @default(0)
+  note      String?
+  updatedAt DateTime @default(now())
+
+  @@index([studentId])
+  @@map("PointsLedger")
+}
+
+// سجل استخدام المساعد الذكي
+model AssistantUse {
+  id        String   @id @default(cuid())
+  studentId String
+  kind      String   @default("")
+  refId     String   @default("")
+  page      String   @default("")
+  createdAt DateTime @default(now())
+
+  @@index([studentId])
+  @@map("AssistantUse")
+}
+
+// أجزاء الرفع المتقطع
 model UploadChunk {
-  id          String   @id @default(cuid())
-  uploadId    String
-  chunkIndex  Int
-  totalChunks Int      @default(0)
-  data        String   @default("")
-  fileName    String   @default("")
-  category    String   @default("general")
-  createdAt   DateTime @default(now())
+  id        String   @id @default(cuid())
+  uploadId  String   @default("")
+  index     Int      @default(0)
+  total     Int      @default(0)
+  filePath  String   @default("")
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
 
-  @@unique([uploadId, chunkIndex])
-  @@index([uploadId])
+  @@unique([uploadId, index])
+  @@map("UploadChunk")
 }
 
-// ============================================================
-// (إصلاح البناء 2026-11-29) نماذج الصيدلية + اللاندينج — النماذج كانت
-// متغايبة عن الـ schema رغم إن الكود الحي بيستخدمها. الحقول بتجمّع
-// استخدامات مسارات /api/products و /api/orders و /api/admin/* و
-// /api/pharmacy/* و prisma/seed.ts كلها (الجيلين معًا) بالحرف.
-// ============================================================
+// المعلومات اليومية
+model DailyInfo {
+  id        String   @id @default(cuid())
+  dateKey   String   @default("")
+  kind      String   @default("info")
+  title     String   @default("")
+  body      String   @default("")
+  mediaPath String   @default("")
+  mediaName String   @default("")
+  active    Boolean  @default(true)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
 
-/// دروس اللغة العربية لكل الصفوف (اللاندينج)
-model Lesson {
+  @@index([dateKey])
+  @@map("DailyInfo")
+}
+
+// مشاهدات المعلومات اليومية (من غير عمود id في قاعدة الإنتاج — raw SQL بس)
+
+// سجل فتح الفيديوهات
+model VideoOpenLog {
+  id        String    @id @default(cuid())
+  studentId String    @default("")
+  videoId   String    @default("")
+  openedAt  DateTime?
+  closedAt  DateTime?
+
+  @@index([studentId])
+  @@map("VideoOpenLog")
+}
+
+// نظام الجيمفايكشن — بروفايل XP
+model GamifyProfile {
+  studentId         String   @id
+  grade             String   @default("")
+  xp                Float    @default(0)
+  streak            Int      @default(0)
+  bestStreak        Int      @default(0)
+  lastActiveDate    String   @default("")
+  epoch             Int      @default(0)
+  shield            Int      @default(0)
+  cosmetics         String   @default("[]")
+  openedBoxAt       DateTime?
+  lastNagDate       String   @default("")
+  lastParentNagDate String   @default("")
+  createdAt         DateTime @default(now())
+  updatedAt         DateTime @updatedAt
+
+  @@map("GamifyProfile")
+}
+
+// دفتر XP
+model XpLedger {
+  id        String   @id @default(cuid())
+  studentId String
+  source    String
+  amount    Float    @default(0)
+  note      String   @default("")
+  createdAt DateTime @default(now())
+
+  @@index([studentId])
+  @@map("XpLedger")
+}
+
+// مراهنات XP
+model XpBet {
+  id             String    @id @default(cuid())
+  studentId      String
+  examId         String
+  examTitle      String    @default("")
+  stake          Float     @default(0)
+  prediction     Float     @default(0)
+  totalQuestions Int       @default(0)
+  status         String    @default("locked")
+  payout         Float     @default(0)
+  actual         Float?
+  settledAt      DateTime?
+  targetType     String    @default("exam")
+  createdAt      DateTime  @default(now())
+
+  @@index([studentId])
+  @@map("XpBet")
+}
+
+// الأوسمة
+model Badge {
+  id            String   @id @default(cuid())
+  name          String
+  desc          String   @default("")
+  icon          String   @default("🏅")
+  rarity        String   @default("common")
+  conditionType String   @default("streak_days")
+  threshold     Float    @default(1)
+  active        Boolean  @default(true)
+  sort          Int      @default(0)
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  @@map("Badge")
+}
+
+// أوسمة الطلاب
+model StudentBadge {
+  id         String   @id @default(cuid())
+  studentId  String
+  badgeId    String
+  unlockedAt DateTime @default(now())
+
+  @@unique([studentId, badgeId])
+  @@map("StudentBadge")
+}
+
+// سجل صندوق المفاجآت
+model MysteryBoxLog {
   id          String   @id @default(cuid())
-  title       String
+  studentId   String
+  rewardType  String
+  rewardValue Float    @default(0)
+  rewardLabel String   @default("")
+  rarity      String   @default("common")
+  openedAt    DateTime @default(now())
+
+  @@map("MysteryBoxLog")
+}
+
+// تصفير لوحة الشرف
+model LeaderboardReset {
+  id     String   @id @default(cuid())
+  resetAt DateTime @default(now())
+
+  @@map("LeaderboardReset")
+}
+
+// سجلات المسح الدوري للإشعارات
+model NotifySweepLog {
+  id        String   @id @default(cuid())
+  key       String   @unique
+  createdAt DateTime @default(now())
+
+  @@map("NotifySweepLog")
+}
+
+// سلاسل التحدي
+model ChallengeSeries {
+  id          String    @id @default(cuid())
   grade       String
-  description String   @default("")
-  url         String?
-  order       Int      @default(0)
+  title       String
+  totalDays   Int       @default(7)
+  prize       String    @default("")
+  active      Boolean   @default(false)
+  publishedAt DateTime?
+  dayDates    String    @default("[]")
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+
+  @@map("ChallengeSeries")
+}
+
+// أسئلة سلاسل التحدي
+model ChallengeQuestion {
+  id          String   @id @default(cuid())
+  seriesId    String
+  dayNumber   Int      @default(1)
+  orderInDay  Int      @default(1)
+  text        String
+  options     String   @default("[]")
+  correctIndex Int     @default(-1)
+  correctText String   @default("")
+  xpReward    Float    @default(20)
+  difficulty  String   @default("normal")
   createdAt   DateTime @default(now())
-  updatedAt   DateTime @updatedAt
+
+  @@map("ChallengeQuestion")
 }
 
-/// مشرف الصيدلية — دخول بالإيميل وكلمة مرور متشفرة SHA-256
-model AdminUser {
-  email        String   @id
-  passwordHash String
+// محاولات سلاسل التحدي
+model GamifyAttempt {
+  id           String   @id @default(cuid())
+  studentId    String   @default("")
+  seriesId     String   @default("")
+  questionId   String   @default("")
+  dayNumber    Int      @default(1)
+  epoch        Int      @default(0)
+  correct      Boolean  @default(false)
+  rewarded     Boolean  @default(false)
+  xp           Float    @default(0)
+  dateKey      String   @default("")
+  attemptCount Int      @default(1)
+  consoled     Boolean  @default(false)
   createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  @@index([studentId])
+  @@map("GamifyAttempt")
 }
 
-/// ماركات منتجات الصيدلية
+// سجل تفتيت الصندوق (XpChallenge)
+model XpChallenge {
+  id              String    @id @default(cuid())
+  title           String    @default("")
+  prize           String    @default("")
+  prizeNote       String    @default("")
+  targetXp        Float     @default(0)
+  endsAt          DateTime?
+  active          Boolean   @default(false)
+  winnerStudentId String    @default("")
+  winnerName      String    @default("")
+  crownedAt       DateTime?
+  createdAt       DateTime  @default(now())
+  updatedAt       DateTime  @updatedAt
+
+  @@map("XpChallenge")
+}
+
+// حالات سلاسل الستريك
+model XpStreakState {
+  id              String   @id @default(cuid())
+  studentId       String
+  currentDay      Int      @default(1)
+  cyclePoints     Float    @default(0)
+  totalPoints     Float    @default(0)
+  bestDay         Int      @default(0)
+  completedCycles Int      @default(0)
+  lastAnsweredDate String  @default("")
+  lastResetDate   String   @default("")
+  createdAt       DateTime @default(now())
+
+  @@unique([studentId])
+  @@map("XpStreakState")
+}
+
+model XpStreakAttempt {
+  id          String   @id @default(cuid())
+  studentId   String
+  dateKey     String   @default("")
+  cycleDay    Int      @default(1)
+  questionId  String   @default("")
+  attemptNo   Int      @default(1)
+  correct     Boolean  @default(false)
+  points      Float    @default(0)
+  choiceIndex Int      @default(-1)
+  createdAt   DateTime @default(now())
+
+  @@index([studentId])
+  @@map("XpStreakAttempt")
+}
+
+model GamifyPopupDismissal {
+  studentId String   @id
+  seriesId  String   @default("")
+  day       Int      @default(1)
+  createdAt DateTime @default(now())
+
+  @@map("GamifyPopupDismissal")
+}
+
+
+// كاش موديلات الذكاء الاصطناعي (سيرفر-أونلي — ممنوع يخرج في API)
+model AiModelCache {
+  key   String @id
+  value String
+
+  @@map("AiModelCache")
+}
+
+// سجل التدقيق الأمني — فشل الدخول + أفعال الأدمن + الحوادث
+model AuditLog {
+  id        String   @id
+  actor     String   @default("")
+  actorId   String   @default("")
+  action    String   @default("")
+  target    String   @default("")
+  ip        String   @default("")
+  details   String   @default("")
+  createdAt DateTime @default(now())
+
+  @@index([createdAt])
+  @@index([action, createdAt])
+  @@map("AuditLog")
+}
+
+// ===== متجر/صيدلية (routes قديمة من نفس العائلة — سيرفر بس) =====
 model Brand {
-  id        Int       @id @default(autoincrement())
+  id        String    @id @default(cuid())
+  name      String
+  nameAr    String    @default("")
+  slug      String    @unique
+  color     String    @default("#0E7490")
+  featured  Boolean   @default(false)
+  sortOrder Int       @default(0)
+  products  Product[]
+  createdAt DateTime  @default(now())
+  updatedAt DateTime  @updatedAt
+
+  @@map("Brand")
+}
+
+model Category {
+  id        String    @id @default(cuid())
   name      String
   nameAr    String    @default("")
   nameEn    String    @default("")
   slug      String    @unique
-  color     String    @default("")
-  country   String?
-  featured  Boolean   @default(false)
+  group     String    @default("health")
+  icon      String    @default("💊")
+  emoji     String    @default("💊")
+  sortOrder Int       @default(0)
+  products  Product[]
   createdAt DateTime  @default(now())
   updatedAt DateTime  @updatedAt
-  products  Product[]
+
+  @@map("Category")
 }
 
-/// فئات منتجات الصيدلية
-model Category {
-  id          Int       @id @default(autoincrement())
-  name        String
-  nameAr      String    @default("")
-  nameEn      String    @default("")
-  slug        String    @unique
-  description String    @default("")
-  group       String    @default("")
-  emoji       String    @default("")
-  sort        Int       @default(0)
-  sortOrder   Int       @default(0)
-  createdAt   DateTime  @default(now())
-  updatedAt   DateTime  @updatedAt
-  products    Product[]
-}
-
-/// منتجات الصيدلية — الصور والتاجز JSON strings
 model Product {
-  id             Int         @id @default(autoincrement())
-  name           String
-  nameAr         String      @default("")
-  nameEn         String      @default("")
-  slug           String      @unique
-  description    String      @default("")
-  descAr         String      @default("")
-  descEn         String      @default("")
-  price          Float
-  oldPrice       Float?
-  compareAtPrice Float?
-  emoji          String      @default("")
-  images         String      @default("[]")
-  skinType       String      @default("")
-  size           String      @default("")
-  stock          Int         @default(0)
-  tags           String      @default("[]")
-  bundleOffer    Boolean     @default(false)
-  featured       Boolean     @default(false)
-  isNew          Boolean     @default(false)
-  active         Boolean     @default(true)
-  rating         Float       @default(0)
-  categoryId     Int?
-  category       Category?   @relation(fields: [categoryId], references: [id])
-  brandId        Int?
-  brand          Brand?      @relation(fields: [brandId], references: [id])
-  orderItems     OrderItem[]
-  createdAt      DateTime    @default(now())
-  updatedAt      DateTime    @updatedAt
+  id          String     @id @default(cuid())
+  name        String
+  nameAr      String     @default("")
+  nameEn      String     @default("")
+  slug        String     @unique
+  brandId     String?
+  categoryId  String?
+  brand       Brand?     @relation(fields: [brandId], references: [id])
+  category    Category?  @relation(fields: [categoryId], references: [id])
+  description String     @default("")
+  price       Float      @default(0)
+  oldPrice    Float?
+  emoji       String     @default("💊")
+  image       String     @default("")
+  skinType    String?
+  size        String?
+  stock       Int        @default(0)
+  tags        String     @default("[]")
+  featured    Boolean    @default(false)
+  active      Boolean    @default(true)
+  orderItems  OrderItem[]
+  createdAt   DateTime   @default(now())
+  updatedAt   DateTime   @updatedAt
+
+  @@index([brandId])
+  @@index([categoryId])
+  @@map("Product")
 }
 
-/// أكواد الخصم
+model OrderItem {
+  id        String  @id @default(cuid())
+  orderId   String
+  productId String?
+  name      String  @default("")
+  emoji     String  @default("")
+  price     Float   @default(0)
+  qty       Int     @default(1)
+  order     Order   @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  product   Product? @relation(fields: [productId], references: [id])
+
+  @@index([orderId])
+  @@map("OrderItem")
+}
+
+model Order {
+  id             String     @id @default(cuid())
+  orderNumber    String     @default("")
+  items          OrderItem[]
+  name           String     @default("")
+  customerName   String     @default("")
+  phone          String     @default("")
+  city           String     @default("")
+  governorate    String     @default("")
+  area           String?
+  address        String?
+  notes          String?
+  shippingMethod String     @default("")
+  paymentMethod  String     @default("")
+  promoCode      String     @default("")
+  subtotal       Float      @default(0)
+  offerDiscount  Float      @default(0)
+  promoDiscount  Float      @default(0)
+  shippingFee    Float      @default(0)
+  discount       Float      @default(0)
+  total          Float      @default(0)
+  status         String     @default("new")
+  createdAt      DateTime   @default(now())
+  updatedAt      DateTime   @updatedAt
+
+  @@map("Order")
+}
+
 model PromoCode {
-  id        Int      @id @default(autoincrement())
+  id        String   @id @default(cuid())
   code      String   @unique
   type      String   @default("percent")
   value     Float    @default(0)
@@ -724,50 +1076,26 @@ model PromoCode {
   active    Boolean  @default(true)
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
+
+  @@map("PromoCode")
 }
 
-/// إعدادات الصيدلية (مفتاح/قيمة)
 model SiteSetting {
-  key       String   @id
+  id        String   @id @default(cuid())
+  key       String   @unique
   value     String   @default("")
+  updatedAt DateTime @updatedAt
+
+  @@map("SiteSetting")
+}
+
+model AdminUser {
+  id        String   @id @default(cuid())
+  email     String   @unique
+  password  String
+  name      String   @default("")
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
-}
 
-/// طلبات الصيدلية
-model Order {
-  id             Int         @id @default(autoincrement())
-  orderNumber    String      @unique
-  customerName   String
-  phone          String
-  city           String      @default("")
-  area           String?
-  address        String      @default("")
-  notes          String?
-  shippingMethod String      @default("")
-  paymentMethod  String      @default("")
-  subtotal       Float       @default(0)
-  offerDiscount  Float       @default(0)
-  promoDiscount  Float       @default(0)
-  discount       Float       @default(0)
-  shippingFee    Float       @default(0)
-  total          Float       @default(0)
-  status         String      @default("pending")
-  promoCode      String?
-  items          OrderItem[]
-  createdAt      DateTime    @default(now())
-  updatedAt      DateTime    @updatedAt
-}
-
-/// بنود الطلب
-model OrderItem {
-  id        Int     @id @default(autoincrement())
-  orderId   Int
-  order     Order   @relation(fields: [orderId], references: [id])
-  productId Int
-  product   Product? @relation(fields: [productId], references: [id])
-  name      String  @default("")
-  emoji     String  @default("")
-  price     Float   @default(0)
-  qty       Int     @default(1)
+  @@map("AdminUser")
 }

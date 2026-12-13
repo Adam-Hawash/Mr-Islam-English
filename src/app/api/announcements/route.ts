@@ -19,7 +19,7 @@ export async function GET() {
 
 /** إضافة إعلان — للمشرف فقط */
 export async function POST(req: NextRequest) {
-  if (!isAdminRequest(req)) {
+  if (!await isAdminRequest(req)) {
     return NextResponse.json({ error: "غير مصرّح" }, { status: 401 });
   }
   try {

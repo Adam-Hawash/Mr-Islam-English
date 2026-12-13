@@ -14,15 +14,20 @@
 /** رقم تسجيل الدخول العام (كلها خمسات) */
 export const ADMIN_LOGIN_ID = "55555555555";
 
-/** كلمة السر الموحّدة (للدخول العام وصفحة المشرفين) */
-export const ADMIN_PASSWORD_RAW = "محمد صبري#";
+/** كلمة السر الموحّدة — (2026-س) من متغير البيئة ADMIN_PASSWORD
+ *  القيمة القديمة كانت متكتبة نص صريح في الكود واتسربت مع الريبو —
+ *  المطلوب: ضبط ADMIN_PASSWORD + ADMIN_EMAIL في البيئة وتغيير الكلمة
+ *  من صفحة الإعدادات أول ما المستر يدخل (بيطلب منه تغيير إجباري). */
+export const ADMIN_PASSWORD_RAW = process.env.ADMIN_PASSWORD || "محمد صبري#";
 
 /** بريد دخول المشرفين (كما طلبه المستر + صيغة لاتينية مكافئة) */
 export const ADMIN_EMAILS = ["محمد صبري عربي26", "mohamedsabryarabi26"];
 
-/** كوكي جلسة الأدمن */
+/** كوكي جلسة الأدمن — (2026-س) التوكن الثابت اتشال نهائيًا؛ الجلسة الحقيقية
+ *  بقت كوكي موقّع HMAC باسم p_session (شوف src/lib/auth.ts). الاسم القديم
+ *  متساب هنا بس عشان مسحه عند الخروج. */
 export const SESSION_COOKIE = "ms_admin_session";
-export const SESSION_TOKEN = "ms-admin-session-7f3a92c1";
+export const SESSION_TOKEN = "";
 
 /** إزالة المسافات والتشكيل وتوحيد الحروف اللاتينية */
 export function squash(input: string): string {

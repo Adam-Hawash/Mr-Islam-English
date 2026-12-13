@@ -35,6 +35,8 @@ import { isWritingQuestion } from '@/lib/question-figures'
 import { notifyParentsOfResult } from '@/lib/parent-notify'
 /* (2026-و110) حارس المساعد الذكي — عدّ المحاولات + الخصم عند التسليم */
 import { countAssistantUses, assistantPenaltyFor } from '@/lib/assistant-log'
+/* (حماية) جلسة موقّعة — تسليم الامتحان للطالب صاحبه بس (أو أدمن) */
+import { readSession } from '@/lib/auth'
 
 export const runtime = 'nodejs'
 export const maxDuration = 300
@@ -95,9 +97,20 @@ async function ensureTable() {
 
 export async function POST(request) {
   try {
+    /* (حماية) تسليم الامتحان = الطالب المسجل نفسه — studentId من الجلسة
+       الموقّعة مش من البادي. الأدمن بس يقدر يسلّم عن طالب تاني. */
+    const sess = readSession(request)
+    if (!sess || sess.scope !== 'full') {
+      return NextResponse.json({ error: 'مطلوب تسجيل الدخول' }, { status: 401, headers: { 'Cache-Control': 'no-store' } })
+    }
     var body = await request.json()
     var studentId = body.studentId
     var examId = body.examId
+    if (sess.role === 'student') {
+      studentId = sess.sub
+    } else if (sess.role !== 'admin') {
+      return NextResponse.json({ error: 'غير مصرّح' }, { status: 403, headers: { 'Cache-Control': 'no-store' } })
+    }
     var answers = body.answers
     /* (2026-و66) بيانات منع الغش — strikes من useAntiCheat في الطالب */
     var cheatStrikes = Math.max(0, Math.min(Number(body.cheatStrikes) || 0, 20))

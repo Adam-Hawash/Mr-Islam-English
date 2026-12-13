@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { db } from '@/lib/db'
-import { hashPassword, makeToken } from '@/lib/admin-auth'
+import { hashPassword, makeToken } from '@/lib/pharmacy/auth'
 
 export const dynamic = 'force-dynamic'
 

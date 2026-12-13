@@ -120,19 +120,19 @@ function isValidNotifIcon(p: string): boolean {
   return /\.(png|jpe?g|webp|gif)(\?.*)?$/i.test(p)
 }
 
-var _pushIcon = ''
+let _pushIcon = ''
 export async function resolveParentPushIcon(): Promise<string> {
   if (_pushIcon) return _pushIcon
   try {
-    var rows: any = await db.$queryRawUnsafe("SELECT key, value FROM SiteConfig WHERE key IN ('favicon_url','site_logo')")
+    let rows: any = await db.$queryRawUnsafe("SELECT key, value FROM SiteConfig WHERE key IN ('favicon_url','site_logo')")
     rows = rows || []
-    var v = ''
-    for (var i = 0; i < rows.length; i++) {
+    let v = ''
+    for (let i = 0; i < rows.length; i++) {
       if (String(rows[i] && rows[i].key) === 'favicon_url') { v = String((rows[i] && rows[i].value) || ''); break }
     }
     if (!isValidNotifIcon(v)) {
       v = ''
-      for (var j = 0; j < rows.length; j++) {
+      for (let j = 0; j < rows.length; j++) {
         if (String(rows[j] && rows[j].key) === 'site_logo') { v = String((rows[j] && rows[j].value) || ''); break }
       }
     }
@@ -150,12 +150,12 @@ export async function resolveParentPushIcon(): Promise<string> {
    (parent-exam-sub / parent-homework-sub) عشان إشعار الاستلام
    وإشعار الدرجة يظهرمع بعض في شريط الموبايل مبيستبدلوش بعض */
 export async function buildParentSubmitPushPayload(kind: 'exam' | 'homework', studentName: string, title: string): Promise<{ title: string; body: string; url: string; tag: string; icon: string }> {
-  var t = kind === 'exam' ? PARENT_PUSH_SUBMIT_EXAM_TITLE : PARENT_PUSH_SUBMIT_HOMEWORK_TITLE
-  var b = kind === 'exam' ? PARENT_PUSH_SUBMIT_EXAM_BODY : PARENT_PUSH_SUBMIT_HOMEWORK_BODY
-  var body = String(b)
+  let t = kind === 'exam' ? PARENT_PUSH_SUBMIT_EXAM_TITLE : PARENT_PUSH_SUBMIT_HOMEWORK_TITLE
+  let b = kind === 'exam' ? PARENT_PUSH_SUBMIT_EXAM_BODY : PARENT_PUSH_SUBMIT_HOMEWORK_BODY
+  let body = String(b)
     .split('{student}').join(String(studentName || 'الطالب'))
     .split('{title}').join(String(title || ''))
-  var icon = '/push-icon.png'
+  let icon = '/push-icon.png'
   try { icon = await resolveParentPushIcon() } catch (e) {}
   return {
     title: String(t),
@@ -167,18 +167,18 @@ export async function buildParentSubmitPushPayload(kind: 'exam' | 'homework', st
 }
 
 export async function buildParentPushPayload(kind: 'exam' | 'homework', studentName: string, title: string, score: number, maxScore: number): Promise<{ title: string; body: string; url: string; tag: string; icon: string }> {
-  var s = Number(score) || 0
-  var m = Number(maxScore) || 0
-  var pct = m > 0 ? Math.round((s / m) * 100) : 0
-  var t = kind === 'exam' ? PARENT_PUSH_EXAM_TITLE : PARENT_PUSH_HOMEWORK_TITLE
-  var b = kind === 'exam' ? PARENT_PUSH_EXAM_BODY : PARENT_PUSH_HOMEWORK_BODY
-  var body = String(b)
+  let s = Number(score) || 0
+  let m = Number(maxScore) || 0
+  let pct = m > 0 ? Math.round((s / m) * 100) : 0
+  let t = kind === 'exam' ? PARENT_PUSH_EXAM_TITLE : PARENT_PUSH_HOMEWORK_TITLE
+  let b = kind === 'exam' ? PARENT_PUSH_EXAM_BODY : PARENT_PUSH_HOMEWORK_BODY
+  let body = String(b)
     .split('{student}').join(String(studentName || 'الطالب'))
     .split('{title}').join(String(title || ''))
     .split('{score}').join(String(s))
     .split('{max}').join(String(m))
     .split('{percent}').join(String(pct))
-  var icon = '/push-icon.png'
+  let icon = '/push-icon.png'
   try { icon = await resolveParentPushIcon() } catch (e) {}
   return {
     title: String(t),
@@ -191,7 +191,7 @@ export async function buildParentPushPayload(kind: 'exam' | 'homework', studentN
 
 /* (2026-و96) ملامة قالب رسالة الاستلام الداخلية بالقيم الحقيقية */
 export function buildParentSubmitMessage(kind: 'exam' | 'homework', studentName: string, title: string): string {
-  var tpl = kind === 'exam' ? PARENT_SUBMIT_EXAM_TEMPLATE : PARENT_SUBMIT_HOMEWORK_TEMPLATE
+  let tpl = kind === 'exam' ? PARENT_SUBMIT_EXAM_TEMPLATE : PARENT_SUBMIT_HOMEWORK_TEMPLATE
   return String(tpl)
     .split('{student}').join(String(studentName || 'الطالب'))
     .split('{title}').join(String(title || ''))
@@ -199,10 +199,10 @@ export function buildParentSubmitMessage(kind: 'exam' | 'homework', studentName:
 
 /* ملامة القالب بالقيم الحقيقية */
 export function buildParentMessage(kind: 'exam' | 'homework', studentName: string, title: string, score: number, maxScore: number): string {
-  var s = Number(score) || 0
-  var m = Number(maxScore) || 0
-  var pct = m > 0 ? Math.round((s / m) * 100) : 0
-  var tpl = kind === 'exam' ? PARENT_EXAM_TEMPLATE : PARENT_HOMEWORK_TEMPLATE
+  let s = Number(score) || 0
+  let m = Number(maxScore) || 0
+  let pct = m > 0 ? Math.round((s / m) * 100) : 0
+  let tpl = kind === 'exam' ? PARENT_EXAM_TEMPLATE : PARENT_HOMEWORK_TEMPLATE
   return String(tpl)
     .split('{student}').join(String(studentName || 'الطالب'))
     .split('{title}').join(String(title || ''))
@@ -214,10 +214,10 @@ export function buildParentMessage(kind: 'exam' | 'homework', studentName: strin
 /* تطبيع رقم ولي الأمر — نفس صيغة تسجيل دخول ولي الأمر بالظبط:
    11 رقم بتبدأ بـ 0 (010xxxxxxxx) — بيتقبل 20-prefix وأي تنسيق غريب */
 export function normalizeParentPhone(raw: string): string {
-  var t = String(raw || '')
+  let t = String(raw || '')
   t = t.replace(/[٠-٩]/g, function (d) { return String('٠١٢٣٤٥٦٧٨٩'.indexOf(d)) })
   t = t.replace(/[۰-۹]/g, function (d) { return String('۰۱۲۳۴۵۶۷۸۹'.indexOf(d)) })
-  var digits = t.replace(/[^0-9]/g, '')
+  let digits = t.replace(/[^0-9]/g, '')
   if (digits.length === 12 && digits.indexOf('20') === 0) digits = '0' + digits.slice(2)
   else if (digits.length > 11) digits = digits.slice(digits.length - 11)
   else if (digits.length === 10 && digits.indexOf('1') === 0) digits = '0' + digits
@@ -227,7 +227,7 @@ export function normalizeParentPhone(raw: string): string {
 /* (و45 نفس الدرس) ضمان وجود الجدول — أول INSERT فاشل بعمل CREATE TABLE
    IF NOT EXISTS بالأعمدة المطلوبة ونعدّي المحاولة — مرة لكل process.
    ده اللي بيخلي الإنتاج (Turso) بيتعمل فيه الجدول لوحده من غير أي تدخل يدوي */
-var _pnTableReady = false
+let _pnTableReady = false
 export async function ensureParentNotificationsTable(force?: boolean): Promise<void> {
   if (_pnTableReady && !force) return
   try {
@@ -244,27 +244,27 @@ export async function ensureParentNotificationsTable(force?: boolean): Promise<v
    نفس منطق و37 + و79 (حساب مباشر + حسابات مدموجة) — مشترك بين
    إشعار الدرجة وإشعار الاستلام الفوري بدل التكرار */
 async function collectParentTargets(studentId: string, parentPhone: string): Promise<string[]> {
-  var targets: string[] = []
-  var pushTarget = function (raw: any) {
-    var n = normalizeParentPhone(String(raw || ''))
+  let targets: string[] = []
+  let pushTarget = function (raw: any) {
+    let n = normalizeParentPhone(String(raw || ''))
     if (n && targets.indexOf(n) === -1) targets.push(n)
   }
   pushTarget(parentPhone)
   /* حسابات Parent المربوطة مباشرة (و37) */
   try {
-    var p1: any = await db.$queryRawUnsafe('SELECT phone FROM Parent WHERE studentId = ?', String(studentId))
+    let p1: any = await db.$queryRawUnsafe('SELECT phone FROM Parent WHERE studentId = ?', String(studentId))
     p1 = p1 || []
-    for (var i = 0; i < p1.length; i++) pushTarget(p1[i] && p1[i].phone)
+    for (let i = 0; i < p1.length; i++) pushTarget(p1[i] && p1[i].phone)
   } catch (e1) {}
   /* حسابات Parent المدموجة عبر ParentStudent (و79 — ولي أمر بعدة أبناء) */
   try {
-    var links: any = await db.$queryRawUnsafe('SELECT parentId FROM ParentStudent WHERE studentId = ?', String(studentId))
+    let links: any = await db.$queryRawUnsafe('SELECT parentId FROM ParentStudent WHERE studentId = ?', String(studentId))
     links = links || []
-    for (var j = 0; j < links.length; j++) {
-      var pid = links[j] && links[j].parentId ? String(links[j].parentId) : ''
+    for (let j = 0; j < links.length; j++) {
+      let pid = links[j] && links[j].parentId ? String(links[j].parentId) : ''
       if (!pid) continue
       try {
-        var pr: any = await db.$queryRawUnsafe('SELECT phone FROM Parent WHERE id = ? LIMIT 1', pid)
+        let pr: any = await db.$queryRawUnsafe('SELECT phone FROM Parent WHERE id = ? LIMIT 1', pid)
         pr = pr || []
         if (pr.length) pushTarget(pr[0] && pr[0].phone)
       } catch (e2) {}
@@ -276,7 +276,7 @@ async function collectParentTargets(studentId: string, parentPhone: string): Pro
 /* كتابة الصفوف الداخلية + إرسال الـ Push لكل الأهداف — مشتركة.
    الإدخال متسامح: أول فشل (جدول ناقص) نعمل CREATE TABLE ونعدّي مرة */
 async function dispatchParentNotice(targets: string[], studentName: string, message: string, payload: { title: string; body: string; url: string; tag: string; icon: string }): Promise<void> {
-  for (var k = 0; k < targets.length; k++) {
+  for (let k = 0; k < targets.length; k++) {
     try {
       await db.$executeRawUnsafe(
         'INSERT INTO parent_notifications (parent_id, student_name, message, is_read, created_at) VALUES (?, ?, ?, 0, CURRENT_TIMESTAMP)',
@@ -302,11 +302,11 @@ async function dispatchParentNotice(targets: string[], studentName: string, mess
      بنبعت لكل جهاز اشترك لرقم ولي الأمر (ParentPushSubscription).
      مفيش اشتراكات = مفيش إشعار خارجي — الإشعار الداخلي شغال زي ما هو. */
   try {
-    var pushOut = await Promise.all(targets.map(function (t: string) {
+    let pushOut = await Promise.all(targets.map(function (t: string) {
       return sendParentPush(t, payload).catch(function () { return { sent: 0, failed: 0 } })
     }))
-    for (var w = 0; w < pushOut.length; w++) {
-      var pr = pushOut[w] as any
+    for (let w = 0; w < pushOut.length; w++) {
+      let pr = pushOut[w] as any
       if (pr && pr.failed > 0) {
         console.error('[parent-notify] push failed for some devices (ignored): sent=' + pr.sent + ' failed=' + pr.failed)
       }
@@ -327,16 +327,16 @@ export async function notifyParentsOfResult(opts: { studentId: string; kind: 'ex
     if (!opts || !opts.studentId) return
     await ensureParentNotificationsTable()
 
-    var stu: any = await db.$queryRawUnsafe('SELECT name, parentPhone FROM Student WHERE id = ? LIMIT 1', String(opts.studentId))
+    let stu: any = await db.$queryRawUnsafe('SELECT name, parentPhone FROM Student WHERE id = ? LIMIT 1', String(opts.studentId))
     stu = stu || []
     if (!stu.length) return
-    var studentName = String(stu[0].name || '')
+    let studentName = String(stu[0].name || '')
 
-    var targets = await collectParentTargets(String(opts.studentId), String(stu[0].parentPhone || ''))
+    let targets = await collectParentTargets(String(opts.studentId), String(stu[0].parentPhone || ''))
     if (!targets.length) return /* مفيش رقم ولي أمر مسجل — مفيش إشعار (مش مشكلة) */
 
-    var message = buildParentMessage(opts.kind, studentName, opts.title, opts.score, opts.maxScore)
-    var payload = await buildParentPushPayload(opts.kind, studentName, opts.title, opts.score, opts.maxScore)
+    let message = buildParentMessage(opts.kind, studentName, opts.title, opts.score, opts.maxScore)
+    let payload = await buildParentPushPayload(opts.kind, studentName, opts.title, opts.score, opts.maxScore)
     await dispatchParentNotice(targets, studentName, message, payload)
   } catch (e) {
     console.error('[parent-notify] failed (ignored):', e)
@@ -356,18 +356,56 @@ export async function notifyParentsOfSubmission(opts: { studentId: string; kind:
     if (!opts || !opts.studentId) return
     await ensureParentNotificationsTable()
 
-    var stu: any = await db.$queryRawUnsafe('SELECT name, parentPhone FROM Student WHERE id = ? LIMIT 1', String(opts.studentId))
+    let stu: any = await db.$queryRawUnsafe('SELECT name, parentPhone FROM Student WHERE id = ? LIMIT 1', String(opts.studentId))
     stu = stu || []
     if (!stu.length) return
-    var studentName = String(stu[0].name || '')
+    let studentName = String(stu[0].name || '')
 
-    var targets = await collectParentTargets(String(opts.studentId), String(stu[0].parentPhone || ''))
+    let targets = await collectParentTargets(String(opts.studentId), String(stu[0].parentPhone || ''))
     if (!targets.length) return
 
-    var message = buildParentSubmitMessage(opts.kind, studentName, opts.title)
-    var payload = await buildParentSubmitPushPayload(opts.kind, studentName, opts.title)
+    let message = buildParentSubmitMessage(opts.kind, studentName, opts.title)
+    let payload = await buildParentSubmitPushPayload(opts.kind, studentName, opts.title)
     await dispatchParentNotice(targets, studentName, message, payload)
   } catch (e) {
     console.error('[parent-notify] submission notify failed (ignored):', e)
   }
+}
+
+/* ============================================================
+   (2026-س) إشعار أولياء الأمور بأحداث الجيمفايكشن — كانت مستوردة في
+   gamify.ts ومفقودة من الملف (النسخة المقصوصة) فكان البيلد بيفشل.
+   نفس مسار إشعارات التسليم: صف داخلي + Web Push لكل جهاز لولي أمر.
+   ============================================================ */
+export async function notifyParentsOfGamify(opts: { studentId: string; studentName?: string; message: string }): Promise<void> {
+  try {
+    if (!opts || !opts.studentId || !opts.message) return
+    await ensureParentNotificationsTable()
+
+    let stu: any = await db.$queryRawUnsafe('SELECT name, parentPhone FROM Student WHERE id = ? LIMIT 1', String(opts.studentId))
+    stu = stu || []
+    if (!stu.length) return
+    let studentName = String((stu[0] && stu[0].name) || opts.studentName || 'الطالب')
+
+    let targets = await collectParentTargets(String(opts.studentId), String((stu[0] && stu[0].parentPhone) || ''))
+    if (!targets.length) return
+
+    let payload = {
+      title: 'تنبيه من المنصة',
+      body: String(opts.message).slice(0, 200),
+      url: '/parent',
+      tag: 'gamify',
+      icon: '/icon.png',
+    }
+    await dispatchParentNotice(targets, studentName, String(opts.message), payload)
+  } catch (e) {
+    console.error('[parent-notify] gamify notify failed (ignored):', e)
+  }
+}
+
+
+/* (2026-س) اسم مستعار — الكرون كان بيستورد notifyParentOfPendingReminder
+   وبيبعت نفس شكل البيانات بتاع notifyParentsOfSubmission (طالب + نوع + عنوان). */
+export async function notifyParentOfPendingReminder(opts: { studentId: string; kind: 'exam' | 'homework'; title: string; siteUrl?: string }): Promise<void> {
+  return notifyParentsOfSubmission(opts)
 }

@@ -1,6 +1,7 @@
 // @ts-nocheck
 import { NextRequest, NextResponse, after } from 'next/server'
 import { db } from '@/lib/db'
+import { requireSelfOrAdmin } from '@/lib/auth'
 // (2026-و16) self-heal خلفي: إعادة تصحيح النتايج القديمة الناقصة بنفس مسار
 // الذكاء الاصطناعي الحاسم — بدل ما يفضل بادج «محتاج تصحيح» معلق للأبد
 import { regradeExamResult, regradeHomeworkResult, gradesLookPending, questionsHaveWriting } from '@/lib/regrade-core'
@@ -127,6 +128,10 @@ export async function GET(
 ) {
   try {
     const { id } = await params
+
+    // الطالب يشوف تقدمه هو بس — والأدمن يشوف الكل
+    const auth = await requireSelfOrAdmin(request, id)
+    if (auth instanceof NextResponse) return auth
 
     // Ensure tables exist
     await ensureTables()
@@ -920,7 +925,7 @@ export async function GET(
         totalHomeworkDone: homeworkResults.length,
         avgHwScore,
       },
-    })
+    }, { headers: { 'Cache-Control': 'no-store' } })
   } catch (error) {
     console.error('Student progress error:', error)
     return NextResponse.json({ error: 'Failed to fetch progress' }, { status: 500 })

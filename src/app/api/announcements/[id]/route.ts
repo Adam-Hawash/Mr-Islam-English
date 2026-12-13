@@ -7,7 +7,7 @@ export async function PUT(
   req: NextRequest,
   { params }: { params: Promise<{ id: string }> }
 ) {
-  if (!isAdminRequest(req)) {
+  if (!await isAdminRequest(req)) {
     return NextResponse.json({ error: "غير مصرّح" }, { status: 401 });
   }
   try {
@@ -47,7 +47,7 @@ export async function DELETE(
   req: NextRequest,
   { params }: { params: Promise<{ id: string }> }
 ) {
-  if (!isAdminRequest(req)) {
+  if (!await isAdminRequest(req)) {
     return NextResponse.json({ error: "غير مصرّح" }, { status: 401 });
   }
   try {

@@ -1,8 +1,13 @@
-import { NextResponse } from 'next/server'
+import { NextRequest, NextResponse } from 'next/server'
 import { db } from '@/lib/db'
+import { requireAdmin } from '@/lib/auth'
 
-export async function GET() {
+// (2026-س) إحصائيات المنصة (عدد الطلاب/الفيديوهات/المدفوعات) للأدمن بس
+export async function GET(request: NextRequest) {
   try {
+    const admin = await requireAdmin(request)
+    if (admin instanceof NextResponse) return admin
+
     // Fetch core stats that always exist
     var coreStats = await Promise.all([
       db.student.count(),
@@ -45,7 +50,7 @@ export async function GET() {
       result.grades = []
     }
 
-    return NextResponse.json(result)
+    return NextResponse.json(result, { headers: { 'Cache-Control': 'no-store' } })
   } catch (error) {
     console.error('Stats error:', error)
     return NextResponse.json({ error: 'Server error' }, { status: 500 })

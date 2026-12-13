@@ -14,6 +14,7 @@
 
 import { NextRequest, NextResponse } from 'next/server'
 import { db } from '@/lib/db'
+import { requireAdmin } from '@/lib/auth'
 import { resolveQuestionsForStudent, parseQuestions } from '@/lib/exam-models'
 
 export const runtime = 'nodejs'
@@ -37,6 +38,9 @@ function lookupAnswer(ans: any, idx: number): any {
 }
 
 export async function POST(request: NextRequest) {
+  // تجاوز يدوي على حكم التصحيح — للأدمن فقط
+  const auth = await requireAdmin(request)
+  if (auth instanceof NextResponse) return auth
   try {
     var body = await request.json()
     var kind = body.kind === 'exam' ? 'exam' : 'homework'

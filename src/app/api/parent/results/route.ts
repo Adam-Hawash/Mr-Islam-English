@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { db } from '@/lib/db'
 import { resolveParentStudent } from '@/lib/parent-students'
+import { readSession } from '@/lib/auth'
 
 /* (2026-و38) شفاء ذاتي لجدول Parent — نفس حماية مسارَي التسجيل والدخول */
 var parentDdlDone: Promise<void> | null = null
@@ -28,8 +29,13 @@ function ensureParentTable(): Promise<void> {
 
 export async function GET(request: NextRequest) {
   try {
+    /* (حماية) جلسة ولي أمر موقّعة إجبارية — parentId من الكوكي مش من الكويري */
+    const sess = readSession(request)
+    if (!sess || sess.role !== 'parent' || sess.scope !== 'full') {
+      return NextResponse.json({ error: 'جلسة ولي الأمر منتهية — سجل دخول تاني' }, { status: 401 })
+    }
     var searchParams = new URL(request.url).searchParams
-    var parentId = searchParams.get('parentId') || ''
+    const parentId = sess.sub
     /* (2026-و79) ولي الأمر بعدة أبناء — اختيار الابن من الـ query */
     var studentIdParam = searchParams.get('studentId') || ''
     if (!parentId) {
@@ -148,7 +154,7 @@ export async function GET(request: NextRequest) {
       homeworks: homeworks,
       exams: exams,
       videos: videos,
-    })
+    }, { headers: { 'Cache-Control': 'no-store' } })
   } catch (err: any) {
     console.error('Parent results error:', err)
     return NextResponse.json({ error: 'حدث خطأ مؤقت في السيرفر — جرب تاني بعد لحظات' }, { status: 500 })

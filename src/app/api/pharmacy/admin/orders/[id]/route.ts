@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { db } from '@/lib/db'
-import { getAdminEmailFromRequest } from '@/lib/admin-auth'
+import { requireAdmin } from '@/lib/pharmacy/auth'
 import { ORDER_STATUSES } from '@/lib/types'
 
 export const dynamic = 'force-dynamic'
@@ -8,7 +8,7 @@ export const dynamic = 'force-dynamic'
 type RouteCtx = { params: Promise<{ id: string }> }
 
 export async function PATCH(req: NextRequest, ctx: RouteCtx) {
-  const adminEmail = getAdminEmailFromRequest(req)
+  const adminEmail = await requireAdmin()
   if (!adminEmail) return NextResponse.json({ error: 'غير مصرح' }, { status: 401 })
 
   try {
@@ -21,7 +21,7 @@ export async function PATCH(req: NextRequest, ctx: RouteCtx) {
     }
 
     const updated = await db.order.update({
-      where: { id: Number(id) },
+      where: { id },
       data: { status },
       include: { items: true },
     })

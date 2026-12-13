@@ -6,16 +6,17 @@
 // ============================================================
 import { NextRequest, NextResponse } from 'next/server'
 import { db } from '@/lib/db'
-import { isAdmin } from '@/lib/video-guard'
+import { requireAdmin } from '@/lib/auth'
 
 export const runtime = 'nodejs'
 
 export async function POST(request: NextRequest) {
   try {
-    var body = await request.json()
-    var admin = await isAdmin(body.adminId)
-    if (!admin) return NextResponse.json({ error: 'غير مصرح' }, { status: 401 })
+    // (حماية) تسكين/إخراج طلاب من المجموعات — أمر أدمن (جلسة موقّعة)
+    const auth = await requireAdmin(request)
+    if (auth instanceof NextResponse) return auth
 
+    var body = await request.json()
     var ids: string[] = Array.isArray(body.studentIds) ? body.studentIds.map(function (x: any) { return String(x || '').trim() }).filter(Boolean) : []
     var groupId = String(body.groupId || '')
     if (ids.length === 0) return NextResponse.json({ error: 'حدد الطلاب الأول' }, { status: 400 })

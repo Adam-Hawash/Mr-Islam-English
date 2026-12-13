@@ -35,6 +35,11 @@ export async function ensureDeviceMessageTables() {
     try {
       await db.$executeRawUnsafe(`ALTER TABLE Complaint ADD COLUMN deviceId TEXT DEFAULT ''`)
     } catch (e) {}
+    /* (2026-س) عمود kind — يميّز رسايل قفل/فتح الجهاز عن رسايل حل الشكاوى
+       (self-heal idempotent زي باقي الأعمدة — فشله عادي لو موجود) */
+    try {
+      await db.$executeRawUnsafe(`ALTER TABLE DeviceMessage ADD COLUMN kind TEXT DEFAULT 'info'`)
+    } catch (e) {}
     ensured = true
   } catch (e) {
     console.error('[DeviceMessages] ensure tables failed:', String((e && e.message) || e))

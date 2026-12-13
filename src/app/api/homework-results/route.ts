@@ -1,6 +1,7 @@
 // @ts-nocheck
 import { NextRequest, NextResponse, after } from 'next/server'
 import { db, withRetry } from '@/lib/db'
+import { requireAdmin, requireSelfOrAdmin } from '@/lib/auth'
 // (2026-و16) self-heal خلفي: تسليمات الواجب القديمة الناقصة التصحيح بتتصحح
 // تلقائيًا بنفس مسار الذكاء الاصطناعي الحاسم — البادج مش بيفضل معلق للأبد
 import { gradesLookPending, questionsHaveWriting } from '@/lib/regrade-core'
@@ -48,6 +49,19 @@ export async function GET(request: NextRequest) {
     var url = new URL(request.url)
     var studentId = url.searchParams.get('studentId')
     var homeworkId = url.searchParams.get('homeworkId')
+
+    // (حماية) مراجعة كل نتايج واجب واحد = أدمن بس — نتايج طالب واحد =
+    // هو نفسه أو أدمن
+    if (homeworkId) {
+      const authAdmin = await requireAdmin(request)
+      if (authAdmin instanceof NextResponse) return authAdmin
+    } else if (studentId) {
+      const authSelf = await requireSelfOrAdmin(request, studentId)
+      if (authSelf instanceof NextResponse) return authSelf
+    } else {
+      const authAdmin2 = await requireAdmin(request)
+      if (authAdmin2 instanceof NextResponse) return authAdmin2
+    }
 
     // Admin mode: results for a specific homework with full per-student answer review
     if (homeworkId) {
@@ -348,11 +362,11 @@ export async function GET(request: NextRequest) {
           totalMcq: mcqQs.length,
           totalWriting: writingQs.length,
         },
-      })
+      }, { headers: { 'Cache-Control': 'no-store' } })
     }
 
     // Student mode: own results
-    if (!studentId) return NextResponse.json({ results: [] })
+    if (!studentId) return NextResponse.json({ results: [] }, { headers: { 'Cache-Control': 'no-store' } })
 
     /* (2026-و40) نفس ضمانة فرع الأدمن: self-heal للجدول قبل القراءة —
        قاعدة جديدة/مبادلة كانت بتخلي القراءة تفشل والرد الفاضي الناجح
@@ -380,7 +394,7 @@ export async function GET(request: NextRequest) {
     }
     if (rows === null) {
       console.error('Homework results (student) read failed after retry:', lastReadErr)
-      return NextResponse.json({ results: [], error: 'retry' })
+      return NextResponse.json({ results: [], error: 'retry' }, { headers: { 'Cache-Control': 'no-store' } })
     }
 
     /* (2026-و60) self-heal من ناحية الطالب — ده أهم مشغل للإصلاح:
@@ -415,9 +429,9 @@ export async function GET(request: NextRequest) {
       }
     } catch (e) {}
 
-    return NextResponse.json({ results: rows || [] })
+    return NextResponse.json({ results: rows || [] }, { headers: { 'Cache-Control': 'no-store' } })
   } catch (error) {
     console.error('Homework results error:', error)
-    return NextResponse.json({ results: [] })
+    return NextResponse.json({ results: [] }, { headers: { 'Cache-Control': 'no-store' } })
   }
 }

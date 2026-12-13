@@ -1,13 +1,58 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { db } from '@/lib/db'
+import { readSession } from '@/lib/auth'
 
 // GET /api/video-progress?studentId=xxx [&videoId=yyy]
 // - with videoId → returns just that video's row (player resume)
 // - without     → all rows for the student (list percentages)
+// (حماية) self-or-admin: الطالب تقدمه هو بس — والأدمن الكل — وولي الأمر
+// لابنه بس (ال_portal بتاع ولي الأمر بيبعت التقدم وهو بيسمع مع الابن).
+
+/** تحقق ملكية الطالب لجلسة ولي الأمر (Parent.studentId أو ربط ParentStudent) */
+async function parentOwnsStudent(parentId: string, studentId: string): Promise<boolean> {
+  try {
+    const linkRows: any[] = await db.$queryRawUnsafe(
+      'SELECT 1 AS ok FROM ParentStudent WHERE parentId = ? AND studentId = ? LIMIT 1',
+      parentId, studentId
+    )
+    if (linkRows && linkRows.length > 0) return true
+  } catch (e) {}
+  try {
+    const pRows: any[] = await db.$queryRawUnsafe(
+      'SELECT studentId FROM Parent WHERE id = ? LIMIT 1',
+      parentId
+    )
+    return !!(pRows && pRows.length > 0 && pRows[0].studentId === studentId)
+  } catch (e) {
+    return false
+  }
+}
+
+/** نبضة تقدم عالية التكرار — تحقق سريع بدون سجل تدقيق */
+async function progressAccessAllowed(request: NextRequest, studentId: string): Promise<boolean> {
+  const session = readSession(request)
+  if (!session || session.scope !== 'full') return false
+  if (session.role === 'admin') return true
+  if (session.role === 'student') return session.sub === studentId
+  if (session.role === 'parent') return await parentOwnsStudent(session.sub, studentId)
+  return false
+}
+
+function denied(hasSession: boolean): NextResponse {
+  return NextResponse.json(
+    { error: hasSession ? 'غير مصرّح' : 'مطلوب تسجيل الدخول' },
+    { status: hasSession ? 403 : 401, headers: { 'Cache-Control': 'no-store' } }
+  )
+}
+
 export async function GET(request: NextRequest) {
   try {
     const studentId = request.nextUrl.searchParams.get('studentId')
     if (!studentId) return NextResponse.json({ error: 'studentId required' }, { status: 400 })
+
+    const session = readSession(request)
+    const allowed = await progressAccessAllowed(request, studentId)
+    if (!allowed) return denied(!!session)
 
     const videoId = request.nextUrl.searchParams.get('videoId')
     const progress = await db.videoProgress.findMany({
@@ -30,7 +75,7 @@ export async function GET(request: NextRequest) {
       }
     }
 
-    return NextResponse.json({ progress })
+    return NextResponse.json({ progress }, { headers: { 'Cache-Control': 'no-store' } })
   } catch (error) {
     console.error('Video progress fetch error:', error)
     return NextResponse.json({ error: 'Failed to fetch progress' }, { status: 500 })
@@ -44,11 +89,21 @@ export async function GET(request: NextRequest) {
 // grow until the video reaches 100%.
 export async function POST(request: NextRequest) {
   try {
-    const { studentId, videoId, watchedSeconds, totalSeconds } = await request.json()
+    let body: any = {}
+    try { body = await request.json() } catch (e) {}
+    const studentId = body.studentId
+    const videoId = body.videoId
 
     if (!studentId || !videoId) {
       return NextResponse.json({ error: 'studentId and videoId required' }, { status: 400 })
     }
+
+    const session = readSession(request)
+    const allowed = await progressAccessAllowed(request, studentId)
+    if (!allowed) return denied(!!session)
+
+    const watchedSeconds = body.watchedSeconds
+    const totalSeconds = body.totalSeconds
 
     // Cap watchedSeconds to never exceed totalSeconds
     var safeTotal = Math.max(Number(totalSeconds) || 0, 0)
@@ -103,7 +158,7 @@ export async function POST(request: NextRequest) {
       },
     })
 
-    return NextResponse.json({ progress, completed })
+    return NextResponse.json({ progress, completed }, { headers: { 'Cache-Control': 'no-store' } })
   } catch (error) {
     console.error('Video progress save error:', error)
     return NextResponse.json({ error: 'Failed to save progress' }, { status: 500 })

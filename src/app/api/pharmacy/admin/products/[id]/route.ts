@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { db } from '@/lib/db'
-import { getAdminEmailFromRequest } from '@/lib/admin-auth'
+import { requireAdmin } from '@/lib/pharmacy/auth'
 import { toProductDTO, PRODUCT_INCLUDE } from '@/lib/pharmacy-queries'
 import { parseProductImages, MAX_PRODUCT_IMAGES } from '@/lib/types'
 
@@ -33,14 +33,14 @@ function sanitizeImages(input: unknown): { ok: true; value: string } | { ok: fal
 type RouteCtx = { params: Promise<{ id: string }> }
 
 export async function PATCH(req: NextRequest, ctx: RouteCtx) {
-  const adminEmail = getAdminEmailFromRequest(req)
+  const adminEmail = await requireAdmin()
   if (!adminEmail) return NextResponse.json({ error: 'غير مصرح' }, { status: 401 })
 
   try {
     const { id } = await ctx.params
     const body = (await req.json()) as Record<string, unknown>
 
-    const existing = await db.product.findUnique({ where: { id: Number(id) } })
+    const existing = await db.product.findUnique({ where: { id } })
     if (!existing) return NextResponse.json({ error: 'المنتج غير موجود' }, { status: 404 })
 
     const data: Record<string, unknown> = {}
@@ -86,7 +86,7 @@ export async function PATCH(req: NextRequest, ctx: RouteCtx) {
     }
 
     const updated = await db.product.update({
-      where: { id: Number(id) },
+      where: { id },
       data,
       include: PRODUCT_INCLUDE,
     })
@@ -99,21 +99,21 @@ export async function PATCH(req: NextRequest, ctx: RouteCtx) {
 }
 
 export async function DELETE(req: NextRequest, ctx: RouteCtx) {
-  const adminEmail = getAdminEmailFromRequest(req)
+  const adminEmail = await requireAdmin()
   if (!adminEmail) return NextResponse.json({ error: 'غير مصرح' }, { status: 401 })
 
   try {
     const { id } = await ctx.params
-    const existing = await db.product.findUnique({ where: { id: Number(id) }, include: { orderItems: true } })
+    const existing = await db.product.findUnique({ where: { id }, include: { orderItems: true } })
     if (!existing) return NextResponse.json({ error: 'المنتج غير موجود' }, { status: 404 })
 
     if (existing.orderItems.length > 0) {
       // Soft-delete: keep order history references intact
-      await db.product.update({ where: { id: Number(id) }, data: { active: false } })
+      await db.product.update({ where: { id }, data: { active: false } })
       return NextResponse.json({ ok: true, softDeleted: true })
     }
 
-    await db.product.delete({ where: { id: Number(id) } })
+    await db.product.delete({ where: { id } })
     return NextResponse.json({ ok: true, softDeleted: false })
   } catch (error) {
     console.error(`DELETE /api/pharmacy/admin/products/[id] failed:`, error)

@@ -150,6 +150,83 @@ export function LoginView() {
   var dbState = useState('')
   var deviceBlockMsg = dbState[0]
   var setDeviceBlockMsg = dbState[1]
+  /* (2026-س) إجبار تغيير كلمة السر بعد الحادثة الأمنية — لما السيرفر يرجع
+     mustResetPassword=true الجلسة بتبقى «reset بس» (كوكي p_session scope=reset)
+     ومسموح فيها تغيير كلمة السر بس — فبنعرض فورم تعيين كلمة سر جديدة مكان
+     الفلوج العادي، ولما ينجح نكمل مسار الدخول الناجح نفسه بالظبط */
+  var rmState = useState(false)
+  var resetMode = rmState[0]
+  var setResetMode = rmState[1]
+  var pstState = useState<any>(null)
+  var pendingStudent = pstState[0]
+  var setPendingStudent = pstState[1]
+  var rp1State = useState('')
+  var resetPass1 = rp1State[0]
+  var setResetPass1 = rp1State[1]
+  var rp2State = useState('')
+  var resetPass2 = rp2State[0]
+  var setResetPass2 = rp2State[1]
+  var rerrState = useState('')
+  var resetError = rerrState[0]
+  var setResetError = rerrState[1]
+  var rbusyState = useState(false)
+  var resetBusy = rbusyState[0]
+  var setResetBusy = rbusyState[1]
+
+  /* (2026-س) تكملة الدخول الناجح بعد تعيين كلمة السر — نفس الخطوات الحرفية
+     بتاعة الفرع العادي (تخزين الطالب في الستور → mg_student في localStorage
+     + فتح البورتال + تتبع الدخول) */
+  var finishStudentLogin = function (st: any) {
+    if (!st) return
+    if (st.status === 'pending') {
+      setCurrentStudent(st); setView('student-pending')
+      toast.info('حسابك لسه في المراجعة — جرب تعمل تسجيل دخول تاني بعدين وشوف اتقبلت ولا لسه')
+    } else if (st.status === 'approved' || st.status === 'paid') {
+      setCurrentStudent(st); setView('student-portal')
+      toast.success('مرحباً ' + st.name + '!')
+      fetch('/api/students/track-login', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ studentId: st.id })
+      }).catch(function () {})
+    } else {
+      toast.error('تم حذف حسابك من المنصة، تواصل مع المستر')
+    }
+  }
+
+  /* (2026-س) إرسال كلمة السر الجديدة — الجلسة reset بس بتسمح بالـ API ده
+     (الكوكي HttpOnly بيتبعت أوتوماتيك مع نفس الدومين — من غير أي credentials) */
+  var handleResetPassword = async function () {
+    if (resetBusy) return
+    var p1 = resetPass1.trim()
+    var p2 = resetPass2.trim()
+    if (p1.length < 4) { setResetError('كلمة السر الجديدة لازم تكون 4 أحرف على الأقل'); return }
+    if (p1 !== p2) { setResetError('كلمتا المرور غير متطابقتين'); return }
+    setResetError('')
+    setResetBusy(true)
+    try {
+      var res = await fetch('/api/auth/change-password', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ newPassword: p1 }),
+      })
+      var rdata: any = {}
+      try { rdata = await res.json() } catch (e) {}
+      if (res.ok && rdata && rdata.ok) {
+        toast.success('تم تعيين كلمة السر الجديدة — أهلاً بيك تاني 👋')
+        var st = pendingStudent
+        setResetMode(false); setPendingStudent(null); setResetPass1(''); setResetPass2(''); setResetError('')
+        finishStudentLogin(st)
+      } else {
+        var msg = String((rdata && rdata.error) || 'حصل خطأ — جرب تاني')
+        setResetError(msg)
+        toast.error(msg)
+      }
+    } catch (e) {
+      toast.error('حدث خطأ في الاتصال')
+    }
+    setResetBusy(false)
+  }
 
   var handleStudentLogin = async function () {
     if (studentLoading) return
@@ -241,6 +318,14 @@ export function LoginView() {
         } else {
           toast.error('الباسورد أو الرقم بتاعك غلط')
         }
+      } else if (data && data.mustResetPassword === true) {
+        /* (2026-س) إجبار تغيير كلمة السر بعد الحادثة الأمنية — الجلسة بقت
+           «reset بس» (السيرفر رجّع mustResetPassword=true) — بدل الدخول
+           العادي بنعرض فورم تعيين كلمة سر جديدة. لو الحقل مش موجود في
+           الرد بنعتبره false زي ما كان. */
+        setPendingStudent(student)
+        setResetPass1(''); setResetPass2(''); setResetError('')
+        setResetMode(true)
       } else if (student.status === 'pending') {
         setCurrentStudent(student); setView('student-pending')
         toast.info('حسابك لسه في المراجعة — جرب تعمل تسجيل دخول تاني بعدين وشوف اتقبلت ولا لسه')
@@ -284,6 +369,27 @@ export function LoginView() {
           <Card className="rounded-2xl border-0 shadow-lg">
             <CardContent className="p-6">
               <div className="space-y-4">
+                {resetMode ? (
+                  <>
+                    {/* (2026-س) فورم تعيين كلمة سر جديدة — إجباري بعد الحادثة الأمنية */}
+                    <div className="rounded-xl border-2 border-amber-500 bg-amber-50 dark:bg-amber-950/40 p-4" role="alert">
+                      <p className="text-sm font-extrabold text-amber-700 dark:text-amber-300 leading-relaxed">لأمان حسابك بعد الحادثة الأمنية لازم تعين كلمة سر جديدة قبل ما تكمل</p>
+                    </div>
+                    <h2 className="text-lg font-bold text-foreground text-center">تعيين كلمة سر جديدة</h2>
+                    <PasswordField value={resetPass1} onChange={setResetPass1} placeholder="كلمة السر الجديدة" id="reset-password" error={resetError} />
+                    <PasswordField value={resetPass2} onChange={setResetPass2} placeholder="تأكيد كلمة السر" id="reset-password2" error={resetError} />
+                    <button
+                      type="button"
+                      className="w-full min-h-[44px] font-semibold inline-flex items-center justify-center gap-2 rounded-md bg-primary text-primary-foreground hover:bg-primary/90 disabled:opacity-50 disabled:pointer-events-none transition-colors px-4 py-2 cursor-pointer relative z-10"
+                      onClick={handleResetPassword}
+                      disabled={resetBusy}
+                      style={{ WebkitTapHighlightColor: 'transparent', position: 'relative', zIndex: 10 }}
+                    >
+                      {resetBusy ? (<><Loader2 className="h-4 w-4 ml-2 animate-spin" />جاري الحفظ...</>) : 'احفظ كلمة السر الجديدة'}
+                    </button>
+                  </>
+                ) : (
+                  <>
                 {deviceBlockMsg && (
                   <div className="rounded-xl border-2 border-red-500 bg-red-50 dark:bg-red-950/40 p-4 text-center" role="alert">
                     <p className="text-sm font-extrabold text-red-700 dark:text-red-300 leading-relaxed" style={{ whiteSpace: 'pre-line' }}>{deviceBlockMsg}</p>
@@ -304,6 +410,8 @@ export function LoginView() {
                 {/* (و45 بطلب المستر) سطر «انت ولي أمر وعايز تتابع ابنك؟ ادخل من هنا» اتشال من
                    صفحة الدخول — دخول ولي الأمر شغال من نفس الصفحة أوتوماتيك (و44:
                    لو مطابقة الطالب فشلت بيتحقق /api/parents/login تلقائيًا) */}
+                  </>
+                )}
               </div>
             </CardContent>
           </Card>

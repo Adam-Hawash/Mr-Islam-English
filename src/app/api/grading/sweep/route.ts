@@ -13,6 +13,7 @@ import { NextRequest, NextResponse } from 'next/server'
 import { db } from '@/lib/db'
 import { ensureResultColumns, gradesLookPending, cleanupOrphanResults, questionsHaveWriting } from '@/lib/regrade-core'
 import { finishPendingForExamResult, finishPendingForHomeworkResult } from '@/lib/finish-pending'
+import { requireAdmin } from '@/lib/auth'
 
 export const runtime = 'nodejs'
 export const maxDuration = 300
@@ -67,6 +68,9 @@ async function runSweep(limit: number) {
 }
 
 export async function POST(request: NextRequest) {
+  // المسح الشامل للتصحيح — للأدمن فقط
+  const auth = await requireAdmin(request)
+  if (auth instanceof NextResponse) return auth
   try {
     var limit = 5
     try {
@@ -81,7 +85,10 @@ export async function POST(request: NextRequest) {
   }
 }
 
-export async function GET() {
+export async function GET(request: NextRequest) {
+  // المسح الشامل للتصحيح — للأدمن فقط
+  const auth = await requireAdmin(request)
+  if (auth instanceof NextResponse) return auth
   try {
     var result = await runSweep(3)
     return NextResponse.json(result)

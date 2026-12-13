@@ -10,6 +10,7 @@ import { NextResponse } from 'next/server'
 import { db, safeWrite } from '@/lib/db'
 import { notifyStudent } from '@/lib/notify'
 import { ensureDeviceMessageTables, insertDeviceMessage } from '@/lib/device-messages'
+import { requireAdmin } from '@/lib/auth'
 
 export var maxDuration = 10
 
@@ -18,6 +19,9 @@ function cleanText(v: any, max: number): string {
 }
 
 export async function PATCH(request: Request, ctx: any) {
+  // الرد/تغيير حالة الشكوى — للمستر (أدمن) فقط
+  const auth = await requireAdmin(request)
+  if (auth instanceof NextResponse) return auth
   try {
     var id = ''
     try {
@@ -89,7 +93,7 @@ export async function PATCH(request: Request, ctx: any) {
       complaint: rows[0],
       deleted: deleted,
       message: deleted ? 'تم حل الشكوى وتمسح من القايمة ✅' : 'تم الحفظ ✅',
-    })
+    }, { headers: { 'Cache-Control': 'no-store' } })
   } catch (error) {
     console.error('[Complaints] PATCH error:', error)
     return NextResponse.json({ error: 'حصلت مشكلة في السيرفر' }, { status: 500 })
@@ -97,7 +101,10 @@ export async function PATCH(request: Request, ctx: any) {
 }
 
 /* (2026-و59) DELETE — مسح شكوى (نفس نمط مسح الامتحانات/المناقشات) */
-export async function DELETE(_request: Request, ctx: any) {
+export async function DELETE(request: Request, ctx: any) {
+  // مسح شكوى — للمستر (أدمن) فقط
+  const auth = await requireAdmin(request)
+  if (auth instanceof NextResponse) return auth
   try {
     var p = ctx && ctx.params && typeof ctx.params.then === 'function' ? await ctx.params : ctx.params
     var id = String((p && p.id) || '')

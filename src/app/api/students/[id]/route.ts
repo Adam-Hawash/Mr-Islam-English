@@ -1,13 +1,20 @@
 
 import { NextRequest, NextResponse } from 'next/server'
 import { db } from '@/lib/db'
+import { requireSelfOrAdmin, requireAdmin, sanitizeStudent, sanitizeStudentAdmin, audit } from '@/lib/auth'
 
 export async function GET(
-  _request: NextRequest,
+  request: NextRequest,
   { params }: { params: Promise<{ id: string }> }
 ) {
   try {
     const { id } = await params
+
+    // (2026-س) الطالب يشوف بياناته هو بس — والأدمن يشوف الكل
+    // قبل كده أي حد يخمن id كان يقرأ بيانات أي طالب
+    const auth = await requireSelfOrAdmin(request, id)
+    if (auth instanceof NextResponse) return auth
+
     const student = await db.student.findUnique({
       where: { id },
       include: {
@@ -25,7 +32,12 @@ export async function GET(
       return NextResponse.json({ error: 'Student not found' }, { status: 404 })
     }
 
-    return NextResponse.json({ student })
+    // (2026-س) كلمة السر ممنوعة على كل الطرق — وحقول الجهاز للطالب نفسه كمان ممنوعة
+    const safe = auth.session.role === 'admin' ? sanitizeStudentAdmin(student) : sanitizeStudent(student)
+    return NextResponse.json(
+      { student: safe },
+      { headers: { 'Cache-Control': 'no-store' } }
+    )
   } catch (error) {
     console.error('Student detail error:', error)
     return NextResponse.json({ error: 'Failed to fetch student' }, { status: 500 })
@@ -38,6 +50,12 @@ export async function PUT(
 ) {
   try {
     const { id } = await params
+
+    // (2026-س) تعديل الطالب للأدمن بس — كان مفتوح لأي حد يغيّر الحالة
+    // أو يفك ربط الجهاز أو يفتح الوصول المدفوع!
+    const admin = await requireAdmin(request)
+    if (admin instanceof NextResponse) return admin
+
     const body = await request.json()
     const { name, phone, grade, status, isPaidAccess } = body
 
@@ -115,7 +133,7 @@ export async function PUT(
       } catch (e) {}
     }
 
-    return NextResponse.json({ message: 'Student updated', student })
+    return NextResponse.json({ message: 'Student updated', student: sanitizeStudentAdmin(student) })
   } catch (error) {
     console.error('Student update error:', error)
     return NextResponse.json({ error: 'Failed to update student' }, { status: 500 })
@@ -123,11 +141,16 @@ export async function PUT(
 }
 
 export async function DELETE(
-  _request: NextRequest,
+  request: NextRequest,
   { params }: { params: Promise<{ id: string }> }
 ) {
   try {
     const { id } = await params
+
+    // (2026-س) حذف الطالب للأدمن بس + يسجل في سجل التدقيق
+    const admin = await requireAdmin(request)
+    if (admin instanceof NextResponse) return admin
+
     const existing = await db.student.findUnique({ where: { id } })
     if (!existing) {
       return NextResponse.json({ error: 'Student not found' }, { status: 404 })
@@ -200,6 +223,16 @@ export async function DELETE(
     }
 
     await db.student.delete({ where: { id } })
+
+    // (2026-س) حذف طالب = فعل أدمن حساس — يسجل بالاسم والرقم
+    await audit({
+      actor: 'admin',
+      actorId: admin.session.sub,
+      action: 'student_delete',
+      target: id,
+      ip: admin.ip,
+      details: 'حذف الطالب: ' + String(existing.name || '') + ' (' + String(existing.phone || '') + ')',
+    })
 
     return NextResponse.json({ message: 'Student deleted' })
   } catch (error) {
