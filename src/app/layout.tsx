@@ -1,6 +1,7 @@
 import type { Metadata, Viewport } from "next";
 import "./globals.css";
 import { DevToolsGuard } from "@/components/DevToolsGuard";
+import { GATE_PATCH } from "@/lib/gate";
 
 export const metadata: Metadata = {
   title: "Mr. Islam Mohamed | English Made Easy",
@@ -39,6 +40,9 @@ export default function RootLayout({
         <meta name="apple-mobile-web-app-capable" content="yes" />
       </head>
       <body className="antialiased">
+        {/* بوابة العملاء — بتشتغل قبل أي كود تاني: كل نداءات API من المنصة
+            بتبعت X-App-Gate، ونداءات الكونسول اليدوية بترجّع Forbidden */}
+        <script dangerouslySetInnerHTML={{ __html: GATE_PATCH }} />
         {children}
         {/* حارس أدوات المطوّر v2 — تحذير + عدّاد 8 ثواني ثم شاشة سودة دائمة
             على الجهاز (localStorage + كوكي + IndexedDB + DeviceBan سيرفر) */}

@@ -11,6 +11,7 @@
 //     (10/دقيقة) جوّه الراوتات نفسها
 // ============================================================
 import { NextRequest, NextResponse } from 'next/server'
+import { GATE_HEADER, GATE_TOKEN } from '@/lib/gate'
 
 const SESSION_COOKIE = 'p_session'
 
@@ -136,9 +137,36 @@ function withNoStore(res: NextResponse): NextResponse {
   return res
 }
 
+/* بوابة العملاء: أي نداء API من الكونسول (fetch/XHR يدوي من غير هيدر
+   X-App-Gate) بيرجّع forbidden فورًا — طلب المستر الحرفي: كل حاجة
+   في أدوات المطوّر تبقى Forbidden وما تجيبش أي معلومات زي المنصات الكبيرة.
+   كود المنصة نفسه بيبعت الهيدر مع كل النداءات عبر باتش أول الـ body.
+   تحميلات الصور/الفيديو/الـ iframe (Sec-Fetch-Dest مش empty) وما يطلع
+   من السيرفر نفسه بتعدي عادي عبر فحص Sec-Fetch-Dest — فالمنصة بتشتغل
+   والكونسول بس اللي بيتقفل. مسارات الحارس والـ push مستثناة. */
+function gateOk(req: NextRequest): boolean {
+  try {
+    if (req.headers.get(GATE_HEADER) === GATE_TOKEN) return true
+  } catch {}
+  try {
+    const dest = String(req.headers.get('sec-fetch-dest') || '').toLowerCase()
+    if (!dest) return true
+    if (dest !== 'empty') return true
+  } catch {
+    return true
+  }
+  return false
+}
+
 export function middleware(req: NextRequest) {
   const { pathname } = req.nextUrl
   if (!pathname.startsWith('/api')) return NextResponse.next()
+
+  const gateFree = pathname.startsWith('/api/security/') || pathname.startsWith('/api/push/')
+  if (!gateFree && !gateOk(req)) {
+    const fb = NextResponse.json({ error: 'forbidden' }, { status: 403 })
+    return withNoStore(fb)
+  }
 
   const method = req.method
   const xff = req.headers.get('x-forwarded-for') || ''

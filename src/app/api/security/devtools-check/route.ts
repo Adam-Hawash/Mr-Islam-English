@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { db } from "@/lib/db";
+import { isAdminSession } from "@/lib/auth";
 export const runtime = "nodejs";
 
 /* فحص حظر الجهاز — الشاشة السودة الدائمة بطلب المستر:
@@ -45,9 +46,17 @@ function rateLimited(ip) {
 
 export async function POST(request) {
   try {
+    /* جلسة أدمن موقعة = جهاز المستر — بيتقرر على السيرفر مش من المتصفح
+       (الحارس بيخلي العدّاد يظهر للأدمن زي الكل، بس من غير حظر دائم) */
+    var adminSession = false;
+    try {
+      adminSession = !!isAdminSession(request);
+    } catch (eA) {
+      adminSession = false;
+    }
     var ip = clientIp(request);
     if (rateLimited(ip)) {
-      return NextResponse.json({ ok: false, blocked: false, error: "طلبات كتير" }, { status: 429 });
+      return NextResponse.json({ ok: false, blocked: false, adminSession: adminSession, error: "طلبات كتير" }, { status: 429 });
     }
     var body = {};
     try {
@@ -68,7 +77,11 @@ export async function POST(request) {
       return x && identities.indexOf(x) === idx;
     });
     if (identities.length === 0) {
-      return NextResponse.json({ ok: true, blocked: false });
+      return NextResponse.json({ ok: true, blocked: false, adminSession: adminSession });
+    }
+    if (adminSession) {
+      /* جهاز الأدمن الموثق عمره ما بيتحظر على السيرفر */
+      return NextResponse.json({ ok: true, blocked: false, adminSession: true });
     }
     await ensureDeviceBanTable();
     var placeholders = identities.map(function () {
@@ -84,7 +97,7 @@ export async function POST(request) {
     } catch (e) {
       rows = [];
     }
-    return NextResponse.json({ ok: true, blocked: !!(rows && rows.length) });
+    return NextResponse.json({ ok: true, blocked: !!(rows && rows.length), adminSession: false });
   } catch (error) {
     return NextResponse.json({ ok: false, blocked: false }, { status: 200 });
   }
