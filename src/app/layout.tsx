@@ -1,6 +1,7 @@
 import type { Metadata, Viewport } from "next";
 import "./globals.css";
 import { DevToolsGuard } from "@/components/DevToolsGuard";
+import { SwSelfHeal } from "@/components/SwSelfHeal";
 import { GATE_PATCH } from "@/lib/gate";
 
 export const metadata: Metadata = {
@@ -47,6 +48,10 @@ export default function RootLayout({
         {/* حارس أدوات المطوّر v2 — تحذير + عدّاد 8 ثواني ثم شاشة سودة دائمة
             على الجهاز (localStorage + كوكي + IndexedDB + DeviceBan سيرفر) */}
         <DevToolsGuard />
+        {
+    /* (و153) الشفاء الذاتي للـ Service Worker */
+  }
+        <SwSelfHeal />
         <script
           dangerouslySetInnerHTML={{
             __html:
