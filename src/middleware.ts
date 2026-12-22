@@ -9,9 +9,39 @@
 //   - Cache-Control: no-store على كل ردود الـ API (ممنوع الكاش يخزن بيانات)
 //   - حد انفجار للمسارات الكتابية (30/دقيقة لكل IP) — والدخول أشد
 //     (10/دقيقة) جوّه الراوتات نفسها
+//
+// (و154) التحصين الكامل — منقول من منصة مستر شريف بالحرف:
+//   هيدرات الأمان على كل ردود المنصة (API + الصفحات) مش الـ API بس:
+//   - HSTS: المتصفح بيفضل HTTPS إجباري سنتين بعد أول زيارة
+//   - X-Content-Type-Options: nosniff — ممنوع تخمين أنواع الملفات
+//   - Referrer-Policy: no-referrer — مفيش تسريب مسارات للمنصات التانية
+//   - X-Frame-Options: SAMEORIGIN + frame-ancestors 'self' — ممنوع
+//     موقع تاني يحط المنصة في iframe (كليك جاكينج)
+//   - Permissions-Policy: كاميرا/مايك/موقع جغرافي مقفولين
+//   - CSP كاملة لما الطلب https فعلًا: default-src 'self' +
+//     script-src 'self' 'unsafe-inline' (الـ inline ضروري لسكربتات
+//     hydration بتاع Next.js) + object-src 'none' + base-uri 'self'
+//     + form-action 'self' + img/media/font/frame https عشان فيديوهات
+//     المستر (YouTube/Vimeo/Streamable) والخطوط بره — http Plain بيتمنع
+//   نشر Coolify عبر http://IP:PORT بيفضل شغال من غير ما يتقفل بره
+//   (الـ CSP والـ redirect بيتحطوا لما الطلب فعلًا https بس).
 // ============================================================
 import { NextRequest, NextResponse } from 'next/server'
 import { GATE_HEADER, GATE_TOKEN } from '@/lib/gate'
+
+const HSTS = 'max-age=63072000; includeSubDomains'
+const CSP_STRICT = "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; img-src 'self' data: blob: https:; media-src 'self' blob: https:; font-src 'self' data: https://fonts.gstatic.com https:; connect-src 'self' https: wss:; frame-src 'self' https:; worker-src 'self' blob:; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'self'; upgrade-insecure-requests"
+
+/** هيدرات الأمان الإجبارية على أي رد — من غير استثناء حتى الردود 401/403 */
+function secure(res: NextResponse): NextResponse {
+  res.headers.set('Cache-Control', 'no-store')
+  res.headers.set('Strict-Transport-Security', HSTS)
+  res.headers.set('X-Content-Type-Options', 'nosniff')
+  res.headers.set('Referrer-Policy', 'no-referrer')
+  res.headers.set('X-Frame-Options', 'SAMEORIGIN')
+  res.headers.set('Permissions-Policy', 'camera=(), microphone=(), geolocation=()')
+  return res
+}
 
 const SESSION_COOKIE = 'p_session'
 
@@ -117,9 +147,11 @@ function burstLimit(pathname: string, ip: string): NextResponse | null {
   if (arr.length >= limit) {
     burst.set(key, arr)
     const retry = Math.max(1, Math.ceil((60_000 - (now - arr[0])) / 1000))
-    return NextResponse.json(
-      { error: 'طلبات كثيرة جدًا — انتظر قليلاً ثم أعد المحاولة' },
-      { status: 429, headers: { 'Retry-After': String(retry), 'Cache-Control': 'no-store' } }
+    return secure(
+      NextResponse.json(
+        { error: 'طلبات كثيرة جدًا — انتظر قليلاً ثم أعد المحاولة' },
+        { status: 429, headers: { 'Retry-After': String(retry) } }
+      )
     )
   }
   arr.push(now)
@@ -133,8 +165,7 @@ function burstLimit(pathname: string, ip: string): NextResponse | null {
 }
 
 function withNoStore(res: NextResponse): NextResponse {
-  res.headers.set('Cache-Control', 'no-store')
-  return res
+  return secure(res)
 }
 
 /* بوابة العملاء: أي نداء API من الكونسول (fetch/XHR يدوي من غير هيدر
@@ -160,7 +191,38 @@ function gateOk(req: NextRequest): boolean {
 
 export function middleware(req: NextRequest) {
   const { pathname } = req.nextUrl
-  if (!pathname.startsWith('/api')) return NextResponse.next()
+
+  /* (و154) الصفحات والملفات — هيدرات الأمان + إجبار https للدومينات الحقيقية.
+     الوصول عبر IP (نشر Coolify http://IP:PORT) بيفضل http زي ما هو. */
+  if (!pathname.startsWith('/api')) {
+    const proto = String(req.headers.get('x-forwarded-proto') || '')
+    const host = String(req.headers.get('x-forwarded-host') || req.nextUrl.host || '')
+    const hostNoPort = String(host.split(':')[0] || '')
+    const isIpHost = /^\d{1,3}(\.\d{1,3}){3}$/.test(hostNoPort) || hostNoPort === 'localhost' || hostNoPort === '[::1]'
+    const isHttps = proto.indexOf('https') !== -1
+    /* ملفات المنصة الثابتة — تعدي عادي من غير هيدرات زايدة */
+    if (
+      pathname.startsWith('/_next/') ||
+      pathname === '/favicon.ico' ||
+      pathname === '/sw.js' ||
+      pathname === '/manifest.json' ||
+      pathname.startsWith('/images/') ||
+      pathname.startsWith('/files/') ||
+      pathname.startsWith('/icons/')
+    ) {
+      return NextResponse.next()
+    }
+    if (!isHttps && proto && proto.indexOf('http') !== -1 && !isIpHost) {
+      const url = req.nextUrl.clone()
+      url.protocol = 'https:'
+      const redirect = NextResponse.redirect(url, 308)
+      redirect.headers.set('Strict-Transport-Security', HSTS)
+      return redirect
+    }
+    const pageRes = secure(NextResponse.next())
+    if (isHttps) pageRes.headers.set('Content-Security-Policy', CSP_STRICT)
+    return pageRes
+  }
 
   const gateFree = pathname.startsWith('/api/security/') || pathname.startsWith('/api/push/')
   if (!gateFree && !gateOk(req)) {
@@ -192,12 +254,11 @@ export function middleware(req: NextRequest) {
     return withNoStore(NextResponse.next())
   }
 
-  return NextResponse.json(
-    { error: 'مطلوب تسجيل الدخول' },
-    { status: 401, headers: { 'Cache-Control': 'no-store' } }
+  return secure(
+    NextResponse.json({ error: 'مطلوب تسجيل الدخول' }, { status: 401 })
   )
 }
 
 export const config = {
-  matcher: '/api/:path*',
+  matcher: ['/api/:path*', '/((?!api|_next/static|_next/image|favicon.ico|sw.js|images|files|icons|manifest).*)'],
 }
